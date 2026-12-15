@@ -1,0 +1,275 @@
+package `in`.schlk.ahoy
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import `in`.schlk.ahoy.library.Library
+import `in`.schlk.ahoy.library.LibraryException
+import `in`.schlk.ahoy.library.Song
+import `in`.schlk.ahoy.library.SongState
+import kotlinx.coroutines.launch
+
+enum class SortBy(val label: Int, val order: Comparator<Song>) {
+    TITLE(R.string.sort_title, compareBy(String.CASE_INSENSITIVE_ORDER) { it.title }),
+    ARTIST(R.string.sort_artist, compareBy<Song, String>(String.CASE_INSENSITIVE_ORDER) { it.artist }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.title }),
+    ADDED(R.string.sort_added, compareByDescending { it.addedAt }),
+    LENGTH(R.string.sort_length, compareBy { it.durationMs }),
+}
+
+fun problemText(p: LibraryException.Problem) = when (p) {
+    LibraryException.Problem.EMPTY_NAME -> R.string.error_EMPTY_NAME
+    LibraryException.Problem.BAD_CHARACTERS -> R.string.error_BAD_CHARACTERS
+    LibraryException.Problem.NAME_TOO_LONG -> R.string.error_NAME_TOO_LONG
+    LibraryException.Problem.NAME_TAKEN -> R.string.error_NAME_TAKEN
+    LibraryException.Problem.NOT_FOUND -> R.string.error_NOT_FOUND
+    LibraryException.Problem.FILE_OPERATION_FAILED -> R.string.error_FILE_OPERATION_FAILED
+}
+
+fun formatDuration(ms: Long): String = (ms / 1000).let { "%d:%02d".format(it / 60, it % 60) }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SongsScreen(library: Library, openSettings: () -> Unit) {
+    val songs by library.songs.collectAsStateWithLifecycle(emptyList())
+    var query by rememberSaveable { mutableStateOf("") }
+    var sort by rememberSaveable { mutableStateOf(SortBy.TITLE) }
+    var sortMenu by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf<Song?>(null) }
+    var confirmDelete by remember { mutableStateOf<Pair<Song, List<String>>?>(null) }
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    val res = LocalResources.current
+
+    val shown = remember(songs, query, sort) {
+        val q = query.trim()
+        songs.filter { q.isEmpty() || it.title.contains(q, true) || it.artist.contains(q, true) || it.album.contains(q, true) }
+            .sortedWith(sort.order)
+    }
+
+    fun trash(song: Song) = scope.launch {
+        try {
+            library.trash(song.id)
+        } catch (e: LibraryException) {
+            snackbar.showSnackbar(res.getString(problemText(e.problem)))
+            return@launch
+        }
+        if (snackbar.showSnackbar(res.getString(R.string.deleted), res.getString(R.string.undo)) == SnackbarResult.ActionPerformed) {
+            runCatching { library.restore(song.id) }
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.songs)) },
+                actions = {
+                    Box {
+                        TextButton(onClick = { sortMenu = true }) { Text(stringResource(sort.label)) }
+                        DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                            SortBy.entries.forEach {
+                                DropdownMenuItem(text = { Text(stringResource(it.label)) }, onClick = { sort = it; sortMenu = false })
+                            }
+                        }
+                    }
+                    TextButton(onClick = openSettings) { Text(stringResource(R.string.settings)) }
+                },
+            )
+        },
+        snackbarHost = { SnackbarHost(snackbar) },
+    ) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize()) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text(stringResource(R.string.search)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+            PullToRefreshBox(
+                isRefreshing = refreshing,
+                onRefresh = { scope.launch { refreshing = true; library.refresh(); refreshing = false } },
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                LazyColumn(Modifier.fillMaxSize()) {
+                    if (songs.isEmpty()) item { Text(stringResource(R.string.empty_library), Modifier.padding(24.dp)) }
+                    items(shown, key = { it.id }) { song ->
+                        SongRow(
+                            song,
+                            onRename = { renaming = song },
+                            onDelete = {
+                                scope.launch {
+                                    val used = library.playlistNamesUsing(song.id)
+                                    if (used.isEmpty()) trash(song) else confirmDelete = song to used
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    renaming?.let { song -> RenameDialog(library, song, onDone = { renaming = null }) }
+
+    confirmDelete?.let { (song, playlists) ->
+        AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            text = { Text(stringResource(R.string.delete_used_in, song.title, playlists.joinToString())) },
+            confirmButton = { TextButton(onClick = { confirmDelete = null; trash(song) }) { Text(stringResource(R.string.delete)) } },
+            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+}
+
+@Composable
+private fun SongRow(song: Song, onRename: () -> Unit, onDelete: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    val missing = song.state == SongState.MISSING
+    ListItem(
+        modifier = if (missing) Modifier.alpha(0.5f) else Modifier,
+        headlineContent = { Text(song.title, maxLines = 1) },
+        supportingContent = {
+            val artist = song.artist.ifEmpty { stringResource(R.string.unknown_artist) }
+            Text(if (missing) "${stringResource(R.string.missing)} · $artist" else "$artist · ${formatDuration(song.durationMs)}", maxLines = 1)
+        },
+        trailingContent = {
+            Box {
+                TextButton(onClick = { menu = true }) { Text("⋮", style = MaterialTheme.typography.titleLarge) }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text(stringResource(R.string.rename)) }, onClick = { menu = false; onRename() })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.delete)) }, onClick = { menu = false; onDelete() })
+                }
+            }
+        },
+    )
+}
+
+@Composable
+private fun RenameDialog(library: Library, song: Song, onDone: () -> Unit) {
+    val ext = song.fileName.substringAfterLast('.', "").let { if (it.isEmpty()) "" else ".$it" }
+    var name by remember { mutableStateOf(song.fileName.removeSuffix(ext)) }
+    var alsoTitle by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<Int?>(null) }
+    val scope = rememberCoroutineScope()
+    AlertDialog(
+        onDismissRequest = onDone,
+        title = { Text(stringResource(R.string.rename)) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it; error = null },
+                    singleLine = true,
+                    suffix = { Text(ext) },
+                    isError = error != null,
+                    supportingText = error?.let { { Text(stringResource(it)) } },
+                )
+                // WAV titles come from the file name and can't be written (step 1), so the option is hidden there.
+                if (song.format != "wav") {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = alsoTitle, onCheckedChange = { alsoTitle = it })
+                        Text(stringResource(R.string.also_title))
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                scope.launch {
+                    try {
+                        library.rename(song.id, name, alsoTitle && song.format != "wav")
+                        onDone()
+                    } catch (e: LibraryException) {
+                        error = problemText(e.problem)
+                    }
+                }
+            }) { Text(stringResource(R.string.rename)) }
+        },
+        dismissButton = { TextButton(onClick = onDone) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(library: Library, back: () -> Unit, openTrash: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var scanning by remember { mutableStateOf(false) }
+    Scaffold(topBar = {
+        TopAppBar(
+            title = { Text(stringResource(R.string.settings)) },
+            navigationIcon = { TextButton(onClick = back) { Text(stringResource(R.string.back)) } },
+        )
+    }) { padding ->
+        Column(Modifier.padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(enabled = !scanning, onClick = { scope.launch { scanning = true; library.refresh(); scanning = false } }) {
+                Text(stringResource(R.string.rescan))
+            }
+            TextButton(onClick = openTrash) { Text(stringResource(R.string.trash)) }
+            Text(stringResource(R.string.uninstall_warning), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(12.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TrashScreen(library: Library, back: () -> Unit) {
+    val trashed by library.trashed.collectAsStateWithLifecycle(emptyList())
+    val scope = rememberCoroutineScope()
+    Scaffold(topBar = {
+        TopAppBar(
+            title = { Text(stringResource(R.string.trash)) },
+            navigationIcon = { TextButton(onClick = back) { Text(stringResource(R.string.back)) } },
+        )
+    }) { padding ->
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = padding.calculateTopPadding())) {
+            if (trashed.isEmpty()) item { Text(stringResource(R.string.trash_empty), Modifier.padding(24.dp)) }
+            items(trashed, key = { it.id }) { song ->
+                ListItem(
+                    headlineContent = { Text(song.title, maxLines = 1) },
+                    supportingContent = { Text(song.trashedName ?: song.fileName, maxLines = 1) },
+                    trailingContent = {
+                        TextButton(onClick = { scope.launch { runCatching { library.restore(song.id) } } }) { Text(stringResource(R.string.restore)) }
+                    },
+                )
+            }
+        }
+    }
+}

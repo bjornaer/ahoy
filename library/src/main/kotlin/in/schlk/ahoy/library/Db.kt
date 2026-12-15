@@ -1,0 +1,182 @@
+package `in`.schlk.ahoy.library
+
+import androidx.room.ColumnInfo
+import androidx.room.Dao
+import androidx.room.Database
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.Insert
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.RoomDatabase
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+
+object SongState {
+    const val PRESENT = "present"
+    const val MISSING = "missing"
+    const val TRASHED = "trashed"
+}
+
+// file_name NOCASE: shared storage is case-insensitive, so "A.mp3" and "a.mp3" are one file.
+@Entity(tableName = "song", indices = [Index(value = ["file_name"], unique = true), Index("sha256")])
+data class Song(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "file_name", collate = ColumnInfo.NOCASE) val fileName: String,
+    val size: Long,
+    val mtime: Long,
+    val sha256: String,
+    val title: String,
+    val artist: String,
+    val album: String,
+    @ColumnInfo(name = "duration_ms") val durationMs: Long,
+    val isrc: String? = null,
+    val format: String,
+    @ColumnInfo(name = "added_at") val addedAt: Long,
+    val state: String = SongState.PRESENT,
+    val source: String? = null,
+    @ColumnInfo(name = "source_url") val sourceUrl: String? = null,
+    @ColumnInfo(name = "licence_url") val licenceUrl: String? = null,
+    val credit: String? = null,
+    // Not in the spec's column list; needed for 30-day trash and restoring the old name.
+    @ColumnInfo(name = "trashed_at") val trashedAt: Long? = null,
+    @ColumnInfo(name = "trashed_name") val trashedName: String? = null,
+)
+
+@Entity(tableName = "playlist", indices = [Index(value = ["name"], unique = true)])
+data class Playlist(
+    @PrimaryKey val id: String,
+    @ColumnInfo(collate = ColumnInfo.NOCASE) val name: String,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long,
+    val source: String? = null,
+    @ColumnInfo(name = "source_ref") val sourceRef: String? = null,
+)
+
+@Entity(
+    tableName = "playlist_entry",
+    foreignKeys = [
+        ForeignKey(Playlist::class, ["id"], ["playlist_id"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(Song::class, ["id"], ["song_id"], onDelete = ForeignKey.SET_NULL),
+    ],
+    indices = [Index("playlist_id", "position"), Index("song_id")],
+)
+data class PlaylistEntry(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "playlist_id") val playlistId: String,
+    val position: Int,
+    @ColumnInfo(name = "song_id") val songId: String?,
+    @ColumnInfo(name = "wanted_title") val wantedTitle: String? = null,
+    @ColumnInfo(name = "wanted_artist") val wantedArtist: String? = null,
+    @ColumnInfo(name = "wanted_album") val wantedAlbum: String? = null,
+    @ColumnInfo(name = "wanted_duration_ms") val wantedDurationMs: Long? = null,
+    @ColumnInfo(name = "wanted_isrc") val wantedIsrc: String? = null,
+    @ColumnInfo(name = "expires_at") val expiresAt: Long? = null,
+)
+
+/** song_a is always the smaller id, so a pair is stored once. */
+@Entity(tableName = "duplicate_decision", primaryKeys = ["song_a", "song_b"])
+data class DuplicateDecision(
+    @ColumnInfo(name = "song_a") val songA: String,
+    @ColumnInfo(name = "song_b") val songB: String,
+    val decision: String,
+    @ColumnInfo(name = "decided_at") val decidedAt: Long,
+)
+
+@Entity(tableName = "import_job")
+data class ImportJob(
+    @PrimaryKey val id: String,
+    val source: String,
+    val state: String,
+    val total: Int,
+    val matched: Int,
+    val missing: Int,
+    val error: String?,
+    @ColumnInfo(name = "started_at") val startedAt: Long,
+)
+
+/** One unfinished file operation. See Library.journalled for the protocol. */
+@Entity(tableName = "journal")
+data class Journal(
+    @PrimaryKey val id: String,
+    val kind: String,
+    @ColumnInfo(name = "song_id") val songId: String,
+    @ColumnInfo(name = "from_name") val fromName: String,
+    @ColumnInfo(name = "to_name") val toName: String?,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+)
+
+object JournalKind {
+    const val RENAME = "rename"
+    const val TRASH = "trash"
+    const val RESTORE = "restore"
+    const val PURGE = "purge"
+}
+
+@Dao
+interface LibraryDao {
+    @Query("SELECT * FROM song WHERE state != 'trashed' ORDER BY title COLLATE NOCASE")
+    fun songs(): Flow<List<Song>>
+
+    @Query("SELECT * FROM song WHERE state = 'trashed' ORDER BY trashed_at DESC")
+    fun trashed(): Flow<List<Song>>
+
+    @Query("SELECT * FROM song WHERE state != 'trashed'")
+    suspend fun liveSongs(): List<Song>
+
+    @Query("SELECT * FROM song WHERE id = :id")
+    suspend fun song(id: String): Song?
+
+    @Query("SELECT * FROM song WHERE file_name = :name")
+    suspend fun songByName(name: String): Song?
+
+    @Query("SELECT * FROM song WHERE state = 'trashed' AND trashed_at < :before")
+    suspend fun trashedBefore(before: Long): List<Song>
+
+    @Query("SELECT DISTINCT p.name FROM playlist p JOIN playlist_entry e ON e.playlist_id = p.id WHERE e.song_id = :songId ORDER BY p.name")
+    suspend fun playlistNamesUsing(songId: String): List<String>
+
+    @Insert suspend fun insert(song: Song)
+    @Update suspend fun update(song: Song)
+
+    @Query("UPDATE song SET file_name = :name WHERE id = :id")
+    suspend fun setFileName(id: String, name: String)
+
+    @Query("UPDATE song SET state = 'trashed', file_name = :trashName, trashed_name = :oldName, trashed_at = :at WHERE id = :id")
+    suspend fun markTrashed(id: String, oldName: String, trashName: String, at: Long)
+
+    @Query("UPDATE song SET state = 'present', file_name = :name, trashed_name = NULL, trashed_at = NULL WHERE id = :id")
+    suspend fun markRestored(id: String, name: String)
+
+    @Query("DELETE FROM song WHERE id = :id")
+    suspend fun deleteSong(id: String)
+
+    // Spec: on purge, entries with a wanted_title become missing (FK sets song_id NULL); the rest go.
+    @Query("DELETE FROM playlist_entry WHERE song_id IS NULL AND wanted_title IS NULL")
+    suspend fun deleteEmptyEntries()
+
+    // Positions have no gaps: each entry's position = number of entries before it in its playlist.
+    @Query("""UPDATE playlist_entry SET position = (SELECT COUNT(*) FROM playlist_entry e
+              WHERE e.playlist_id = playlist_entry.playlist_id AND e.position < playlist_entry.position)""")
+    suspend fun renumberEntries()
+
+    @Query("SELECT * FROM journal") suspend fun journal(): List<Journal>
+    @Insert suspend fun insert(row: Journal)
+    @Query("DELETE FROM journal WHERE id = :id") suspend fun deleteJournal(id: String)
+
+    // Used by tests and, from step 4, by playlists.
+    @Insert suspend fun insert(playlist: Playlist)
+    @Insert suspend fun insert(entry: PlaylistEntry)
+    @Query("SELECT * FROM playlist_entry WHERE playlist_id = :playlistId ORDER BY position")
+    suspend fun entries(playlistId: String): List<PlaylistEntry>
+}
+
+@Database(
+    entities = [Song::class, Playlist::class, PlaylistEntry::class, DuplicateDecision::class, ImportJob::class, Journal::class],
+    version = 1,
+    exportSchema = true,
+)
+abstract class AhoyDb : RoomDatabase() {
+    abstract fun dao(): LibraryDao
+}

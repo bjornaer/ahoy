@@ -1,0 +1,32 @@
+<resources>
+    <string name="app_name" translatable="false">Ahoy</string>
+    <string name="songs">Songs</string>
+    <string name="search">Search</string>
+    <string name="sort_title">Title</string>
+    <string name="sort_artist">Artist</string>
+    <string name="sort_added">Date added</string>
+    <string name="sort_length">Length</string>
+    <string name="rename">Rename</string>
+    <string name="delete">Delete</string>
+    <string name="cancel">Cancel</string>
+    <string name="undo">Undo</string>
+    <string name="restore">Restore</string>
+    <string name="also_title">Also change the title</string>
+    <string name="deleted">Moved to trash</string>
+    <string name="delete_used_in">%1$s is in these playlists: %2$s. It stays in them as missing until you restore it.</string>
+    <string name="missing">Missing</string>
+    <string name="unknown_artist">Unknown artist</string>
+    <string name="empty_library">No songs yet. Copy music into the Ahoy folder on your phone, then pull down to refresh.</string>
+    <string name="settings">Settings</string>
+    <string name="back">Back</string>
+    <string name="rescan">Rescan the library</string>
+    <string name="trash">Trash</string>
+    <string name="trash_empty">The trash is empty. Deleted songs stay here for 30 days.</string>
+    <string name="uninstall_warning">Uninstalling Ahoy deletes your songs folder. If Android offers \"Keep app data\" when you uninstall, choose it to keep your songs.</string>
+    <string name="error_EMPTY_NAME">Type a name.</string>
+    <string name="error_BAD_CHARACTERS">Names can\'t contain / \\ : * ? \" &lt; &gt; |</string>
+    <string name="error_NAME_TOO_LONG">That name is too long.</string>
+    <string name="error_NAME_TAKEN">Another song already has that name.</string>
+    <string name="error_NOT_FOUND">That song is gone. Pull down to refresh.</string>
+    <string name="error_FILE_OPERATION_FAILED">The file couldn\'t be changed. Is the phone busy copying files?</string>
+</resources>

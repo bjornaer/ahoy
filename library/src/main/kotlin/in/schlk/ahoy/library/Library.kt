@@ -1,0 +1,271 @@
+package `in`.schlk.ahoy.library
+
+import android.content.Context
+import android.media.MediaScannerConnection
+import androidx.room.Room
+import androidx.room.withTransaction
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.security.MessageDigest
+import java.util.UUID
+
+class LibraryException(val problem: Problem) : Exception(problem.name) {
+    enum class Problem { EMPTY_NAME, BAD_CHARACTERS, NAME_TOO_LONG, NAME_TAKEN, NOT_FOUND, FILE_OPERATION_FAILED }
+}
+
+/**
+ * Owns Songs/, .trash/ and the database. Every file change goes through here.
+ *
+ * File first, database second, tied together by a journal row (see [journalled]), so a
+ * crash in between is completed or rolled back by [recover].
+ */
+class Library(
+    private val db: AhoyDb,
+    val root: LibraryRoot,
+    private val readTags: (File) -> Tags?,
+    private val writeTitle: (File, String) -> Boolean,
+    /** Tells MediaStore about changed paths, or the PC sees ghosts over USB (step 1 finding). */
+    private val onFilesChanged: (List<File>) -> Unit,
+    private val now: () -> Long = System::currentTimeMillis,
+) {
+    private val dao = db.dao()
+
+    // ponytail: one lock for every file+db operation; per-song locks only if a profile ever asks.
+    private val lock = Mutex()
+
+    val songs = dao.songs()
+    val trashed = dao.trashed()
+
+    suspend fun playlistNamesUsing(songId: String) = dao.playlistNamesUsing(songId)
+
+    /** Startup work: finish or undo interrupted operations, empty old trash, scan. */
+    suspend fun refresh() {
+        recover()
+        purgeExpiredTrash()
+        scan()
+    }
+
+    /** Renames the file (extension kept) and, if asked, the title tag. */
+    suspend fun rename(songId: String, newName: String, alsoTitle: Boolean) = locked {
+        val song = dao.song(songId)?.takeIf { it.state != SongState.TRASHED } ?: fail(LibraryException.Problem.NOT_FOUND)
+        val base = newName.trim()
+        val to = base + extensionOf(song.fileName)
+        checkName(base, to)
+        if (to != song.fileName) {
+            val caseOnly = to.equals(song.fileName, ignoreCase = true)
+            if (!caseOnly && (dao.songByName(to) != null || File(root.songs, to).exists())) fail(LibraryException.Problem.NAME_TAKEN)
+            journalled(Journal(newId(), JournalKind.RENAME, song.id, song.fileName, to, now())) {
+                File(root.songs, song.fileName).renameTo(File(root.songs, to))
+            }
+        }
+        val file = File(root.songs, to)
+        // A crash after the rename but before this update is fine: the next scan sees size/mtime change and rereads.
+        if (alsoTitle && writeTitle(file, base)) {
+            dao.update(dao.song(songId)!!.copy(title = base, size = file.length(), mtime = file.lastModified(), sha256 = sha256(file)))
+        }
+    }
+
+    /** Moves the file to .trash/<id>.<ext>; [restore] undoes it for 30 days. */
+    suspend fun trash(songId: String) = locked {
+        val song = dao.song(songId)?.takeIf { it.state != SongState.TRASHED } ?: fail(LibraryException.Problem.NOT_FOUND)
+        val to = song.id + extensionOf(song.fileName)
+        journalled(Journal(newId(), JournalKind.TRASH, song.id, song.fileName, to, now())) {
+            val src = File(root.songs, song.fileName)
+            !src.exists() || src.renameTo(File(root.trash, to)) // a missing song has no file to move
+        }
+    }
+
+    /** Back into Songs/ under its old name, or "name (2).ext" if that is taken now. */
+    suspend fun restore(songId: String) = locked {
+        val song = dao.song(songId)?.takeIf { it.state == SongState.TRASHED } ?: fail(LibraryException.Problem.NOT_FOUND)
+        val to = uniqueName(song.trashedName ?: song.fileName)
+        journalled(Journal(newId(), JournalKind.RESTORE, song.id, song.fileName, to, now())) {
+            val src = File(root.trash, song.fileName)
+            !src.exists() || src.renameTo(File(root.songs, to)) // no file: next scan marks it missing
+        }
+    }
+
+    suspend fun purgeExpiredTrash() = locked {
+        for (song in dao.trashedBefore(now() - TRASH_KEEP_MS)) {
+            journalled(Journal(newId(), JournalKind.PURGE, song.id, song.fileName, null, now())) {
+                val f = File(root.trash, song.fileName)
+                !f.exists() || f.delete()
+            }
+        }
+    }
+
+    /**
+     * For each journal row left by a crash: file op done -> apply its db change; not done -> drop the row.
+     * Same [applyDb] as the normal path, so both end in the same state.
+     */
+    suspend fun recover() = locked {
+        for (row in dao.journal()) {
+            // A case-only rename looks "not done" on case-insensitive storage; db keeps the old case, NOCASE lookups still match.
+            val done = !source(row).exists() && target(row)?.exists() != false
+            if (done) db.withTransaction { applyDb(row); dao.deleteJournal(row.id) } else dao.deleteJournal(row.id)
+        }
+    }
+
+    /** Spec scanning rules. Returns nothing; Room flows update the UI. */
+    suspend fun scan() = locked {
+        val changed = root.ensureDirs().toMutableList()
+
+        // Audio dropped in the root or a subfolder moves into Songs/.
+        val skip = setOf(root.songs, root.playlists, root.incoming, root.trash)
+        val strays = root.dir.walkTopDown().onEnter { it !in skip }.filter { it.isFile && isAudio(it) }.toList()
+        for (f in strays) {
+            val to = File(root.songs, uniqueName(f.name))
+            if (f.renameTo(to)) changed += listOf(f, to)
+        }
+
+        val files = root.songs.listFiles().orEmpty().filter { it.isFile && isAudio(it) }
+        val known = dao.liveSongs()
+        val byName = known.associateBy { it.fileName.lowercase() }
+        val names = files.mapTo(HashSet()) { it.name.lowercase() }
+        val orphans = known.filter { it.fileName.lowercase() !in names }.toMutableList()
+
+        for (f in files) {
+            val song = byName[f.name.lowercase()]
+            when {
+                song == null -> {
+                    val sha = sha256(f)
+                    // Same bytes as a song whose file is gone: renamed on the PC, keep the id (and playlists).
+                    val moved = orphans.firstOrNull { it.sha256 == sha }
+                    if (moved != null) {
+                        orphans -= moved
+                        dao.update(moved.copy(fileName = f.name, size = f.length(), mtime = f.lastModified(), state = SongState.PRESENT))
+                    } else {
+                        dao.insert(describe(f, null, sha))
+                    }
+                }
+                song.size != f.length() || song.mtime != f.lastModified() -> dao.update(describe(f, song, sha256(f)))
+                song.state != SongState.PRESENT || song.fileName != f.name ->
+                    dao.update(song.copy(state = SongState.PRESENT, fileName = f.name))
+            }
+        }
+        for (gone in orphans) if (gone.state != SongState.MISSING) dao.update(gone.copy(state = SongState.MISSING))
+
+        if (changed.isNotEmpty()) onFilesChanged(changed)
+    }
+
+    private suspend fun <T> locked(block: suspend () -> T): T = withContext(Dispatchers.IO) { lock.withLock { block() } }
+
+    /** 1) journal row  2) file op  3) db change + journal delete in one transaction. */
+    private suspend fun journalled(row: Journal, fileOp: () -> Boolean) {
+        dao.insert(row)
+        if (!fileOp()) {
+            dao.deleteJournal(row.id)
+            fail(LibraryException.Problem.FILE_OPERATION_FAILED)
+        }
+        db.withTransaction {
+            applyDb(row)
+            dao.deleteJournal(row.id)
+        }
+        onFilesChanged(listOfNotNull(source(row), target(row)))
+    }
+
+    private suspend fun applyDb(row: Journal) {
+        when (row.kind) {
+            JournalKind.RENAME -> dao.setFileName(row.songId, row.toName!!)
+            JournalKind.TRASH -> dao.markTrashed(row.songId, row.fromName, row.toName!!, row.createdAt)
+            JournalKind.RESTORE -> dao.markRestored(row.songId, row.toName!!)
+            JournalKind.PURGE -> {
+                dao.deleteSong(row.songId) // FK sets entries' song_id to NULL
+                dao.deleteEmptyEntries()
+                dao.renumberEntries()
+            }
+        }
+    }
+
+    private fun source(row: Journal) = when (row.kind) {
+        JournalKind.RENAME, JournalKind.TRASH -> File(root.songs, row.fromName)
+        else -> File(root.trash, row.fromName)
+    }
+
+    private fun target(row: Journal) = when (row.kind) {
+        JournalKind.RENAME, JournalKind.RESTORE -> File(root.songs, row.toName!!)
+        JournalKind.TRASH -> File(root.trash, row.toName!!)
+        else -> null
+    }
+
+    private suspend fun uniqueName(name: String): String {
+        val ext = extensionOf(name)
+        val base = name.removeSuffix(ext)
+        var candidate = name
+        var n = 1
+        while (File(root.songs, candidate).exists() || dao.songByName(candidate) != null) candidate = "$base (${++n})$ext"
+        return candidate
+    }
+
+    private fun describe(f: File, old: Song?, sha: String): Song {
+        val tags = readTags(f)
+        val fresh = Song(
+            id = old?.id ?: newId(),
+            fileName = f.name,
+            size = f.length(),
+            mtime = f.lastModified(),
+            sha256 = sha,
+            title = tags?.title ?: f.nameWithoutExtension,
+            artist = tags?.artist.orEmpty(),
+            album = tags?.album.orEmpty(),
+            durationMs = tags?.durationMs ?: 0,
+            isrc = tags?.isrc,
+            format = f.extension.lowercase(),
+            addedAt = old?.addedAt ?: now(),
+        )
+        // Keep where it came from (downloads, step 7).
+        return if (old == null) fresh else fresh.copy(source = old.source, sourceUrl = old.sourceUrl, licenceUrl = old.licenceUrl, credit = old.credit)
+    }
+
+    companion object {
+        const val TRASH_KEEP_MS = 30L * 24 * 60 * 60 * 1000
+        val AUDIO_EXTENSIONS = setOf("mp3", "m4a", "aac", "flac", "ogg", "opus", "wav")
+
+        @Volatile private var instance: Library? = null
+
+        fun get(context: Context): Library = instance ?: synchronized(this) {
+            instance ?: create(context.applicationContext).also { instance = it }
+        }
+
+        private fun create(app: Context) = Library(
+            db = Room.databaseBuilder(app, AhoyDb::class.java, "ahoy.db").build(),
+            root = MediaDirsRoot(app),
+            readTags = ::readTags,
+            writeTitle = ::writeTitle,
+            onFilesChanged = { files -> MediaScannerConnection.scanFile(app, files.map { it.path }.toTypedArray(), null, null) },
+        )
+    }
+}
+
+private fun fail(problem: LibraryException.Problem): Nothing = throw LibraryException(problem)
+
+private fun newId() = UUID.randomUUID().toString()
+
+/** ".mp3" or "" */
+private fun extensionOf(name: String): String = name.lastIndexOf('.').let { if (it > 0) name.substring(it) else "" }
+
+private fun isAudio(f: File) = f.extension.lowercase() in Library.AUDIO_EXTENSIONS
+
+private val BAD_CHARACTERS = "/\\:*?\"<>|".toSet()
+
+internal fun checkName(base: String, fullName: String) {
+    if (base.isEmpty()) fail(LibraryException.Problem.EMPTY_NAME)
+    if (base.any { it in BAD_CHARACTERS || it < ' ' }) fail(LibraryException.Problem.BAD_CHARACTERS)
+    if (fullName.toByteArray(Charsets.UTF_8).size > 200) fail(LibraryException.Problem.NAME_TOO_LONG)
+}
+
+private fun sha256(f: File): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    f.inputStream().use { input ->
+        val buf = ByteArray(64 * 1024)
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            digest.update(buf, 0, n)
+        }
+    }
+    return digest.digest().joinToString("") { "%02x".format(it) }
+}

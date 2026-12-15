@@ -1,0 +1,31 @@
+<resources>
+    <string name="songs">Canciones</string>
+    <string name="search">Buscar</string>
+    <string name="sort_title">Título</string>
+    <string name="sort_artist">Artista</string>
+    <string name="sort_added">Fecha de alta</string>
+    <string name="sort_length">Duración</string>
+    <string name="rename">Cambiar nombre</string>
+    <string name="delete">Eliminar</string>
+    <string name="cancel">Cancelar</string>
+    <string name="undo">Deshacer</string>
+    <string name="restore">Restaurar</string>
+    <string name="also_title">Cambiar también el título</string>
+    <string name="deleted">Movida a la papelera</string>
+    <string name="delete_used_in">%1$s está en estas listas: %2$s. Seguirá en ellas como faltante hasta que la restaures.</string>
+    <string name="missing">Falta</string>
+    <string name="unknown_artist">Artista desconocido</string>
+    <string name="empty_library">Todavía no hay canciones. Copia música a la carpeta de Ahoy en el teléfono y desliza hacia abajo para actualizar.</string>
+    <string name="settings">Ajustes</string>
+    <string name="back">Atrás</string>
+    <string name="rescan">Volver a escanear la biblioteca</string>
+    <string name="trash">Papelera</string>
+    <string name="trash_empty">La papelera está vacía. Las canciones eliminadas se guardan aquí 30 días.</string>
+    <string name="uninstall_warning">Al desinstalar Ahoy se borra tu carpeta de canciones. Si Android ofrece \"Conservar datos de la app\" al desinstalar, elígelo para conservarlas.</string>
+    <string name="error_EMPTY_NAME">Escribe un nombre.</string>
+    <string name="error_BAD_CHARACTERS">Los nombres no pueden contener / \\ : * ? \" &lt; &gt; |</string>
+    <string name="error_NAME_TOO_LONG">Ese nombre es demasiado largo.</string>
+    <string name="error_NAME_TAKEN">Ya hay otra canción con ese nombre.</string>
+    <string name="error_NOT_FOUND">Esa canción ya no está. Desliza hacia abajo para actualizar.</string>
+    <string name="error_FILE_OPERATION_FAILED">No se pudo cambiar el archivo. ¿El teléfono está copiando archivos?</string>
+</resources>

@@ -1,0 +1,35 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+// -PversionName=1.2.3 from the release job; "dev" locally. versionCode = major*1_000_000 + minor*1_000 + patch.
+val appVersion = (findProperty("versionName") as String?) ?: "dev"
+val appVersionCode = Regex("""^(\d+)\.(\d+)\.(\d+)""").find(appVersion)
+    ?.destructured?.let { (a, b, c) -> a.toInt() * 1_000_000 + b.toInt() * 1_000 + c.toInt() } ?: 1
+
+android {
+    namespace = "in.schlk.ahoy"
+    compileSdk { version = release(37) { minorApiLevel = 2 } } // Compose BOM 2026.12 needs 37.1+
+    defaultConfig {
+        applicationId = "in.schlk.ahoy"
+        minSdk = 30
+        targetSdk = 37
+        versionCode = appVersionCode
+        versionName = appVersion
+    }
+    buildTypes {
+        debug { applicationIdSuffix = ".debug" }
+        // ponytail: no minify yet; turn on with keep rules once taglib/Room are checked under R8.
+        release { isMinifyEnabled = false }
+    }
+    buildFeatures { compose = true }
+}
+
+dependencies {
+    implementation(project(":library"))
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
+}
