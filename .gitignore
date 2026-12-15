@@ -1,0 +1,18 @@
+# Signing keys: never commit (spec: Signing key)
+*.jks
+*.keystore
+keystore.properties
+
+# Session state, local only
+STATUS.json
+
+# Gradle / Android
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+captures/
+.externalNativeBuild/
+.cxx/
