@@ -1,5 +1,6 @@
 package `in`.schlk.ahoy.importer.streaming
 
+import android.util.Log
 import kotlinx.coroutines.flow.Flow
 import java.io.File
 
@@ -13,7 +14,7 @@ sealed interface ProviderInput {
 
 data class RemotePlaylist(val remoteId: String, val name: String, val trackCount: Int?)
 
-/** Spec contract: metadata only, never audio or stream addresses. */
+/** Reads a playlist's name and track list. Metadata only; audio goes through [AudioAcquirer]. */
 interface PlaylistProvider {
     val id: ProviderId
     suspend fun listPlaylists(input: ProviderInput): List<RemotePlaylist>
@@ -28,42 +29,37 @@ data class RemoteTrack(
     val isrc: String?,
 )
 
-/**
- * The slot where a "song fetcher" would plug in, the job a tool like spotify-dl does.
- *
- * A playlist import only knows the names of the songs. A song fetcher is the piece
- * that would take one of those names and come back with the actual music as a file
- * on the phone. Ahoy leaves this slot empty: it ships no fetcher (see [StubAudioAcquirer]).
- *
- * Whatever fills it would be signed in to the service before it is used, the way
- * you log in to an app once and then just use it.
- */
-interface AudioAcquirer {
-    /** Which service this fetcher gets songs from, such as Spotify or Tidal. */
-    val id: ProviderId
-
-    /**
-     * Gets the music for one song and saves it as a file.
-     *
-     * You hand it a song (its title, artists, album, length and, when known, the ISRC,
-     * a worldwide ID code for recordings). It finds that song on the service, downloads
-     * it, and saves it in the waiting-room folder `.incoming/` ([incomingDir]). It then
-     * says which file it made.
-     *
-     * It never puts the file in the library itself. Ahoy checks that the file really is
-     * music, gives it a proper name and moves it into `Songs/`, where it fills the gap
-     * in every playlist that was waiting for it. If the song cannot be found or the
-     * download fails, it reports the problem instead of saving anything.
-     */
-    suspend fun acquire(track: RemoteTrack, incomingDir: File): File
+/** What an [AudioAcquirer] hands back for one track. */
+sealed interface Acquired {
+    /** Audio saved in `.incoming/`; the library validates, names and moves it into `Songs/`. */
+    data class Saved(val file: File) : Acquired
+    /** Nothing was saved. [message] is shown on the missing entry. */
+    data class Unavailable(val message: String) : Acquired
 }
 
 /**
- * The empty placeholder that sits in the slot today. It knows which service it stands
- * in for, but it never fetches anything.
+ * The call Ahoy makes for a missing playlist entry: "get me this song as a file".
+ * Implementations save into [incomingDir] only; the library owns `Songs/`.
  */
-class StubAudioAcquirer(override val id: ProviderId) : AudioAcquirer {
-    /** Currently says "not available": Ahoy does not yet download music from streaming services. This must be built */
-    override suspend fun acquire(track: RemoteTrack, incomingDir: File): File =
-        throw UnsupportedOperationException("No audio backend ships with Ahoy")
+interface AudioAcquirer {
+    val id: ProviderId
+    suspend fun acquire(track: RemoteTrack, incomingDir: File): Acquired
+}
+
+/**
+ * Spotify slot, placeholder only: logs the call it received and makes no network
+ * request. Ahoy ships no Spotify audio backend.
+ */
+class SpotifyAudioAcquirer : AudioAcquirer {
+    override val id = ProviderId.SPOTIFY
+
+    override suspend fun acquire(track: RemoteTrack, incomingDir: File): Acquired {
+        Log.i(TAG, "acquire: ${track.artists.joinToString()} - ${track.title} (isrc=${track.isrc}) -> placeholder, nothing fetched")
+        return Acquired.Unavailable(PLACEHOLDER)
+    }
+
+    companion object {
+        const val PLACEHOLDER = "Spotify download placeholder: not implemented in this build"
+        private const val TAG = "SpotifyAudioAcquirer"
+    }
 }

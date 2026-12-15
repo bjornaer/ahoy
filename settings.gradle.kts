@@ -5,4 +5,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "ahoy"
-include(":probe", ":import-streaming")
+include(":probe", ":import-streaming", ":downloader")
