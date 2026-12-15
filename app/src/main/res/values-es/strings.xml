@@ -28,4 +28,7 @@
     <string name="error_NAME_TAKEN">Ya hay otra canción con ese nombre.</string>
     <string name="error_NOT_FOUND">Esa canción ya no está. Desliza hacia abajo para actualizar.</string>
     <string name="error_FILE_OPERATION_FAILED">No se pudo cambiar el archivo. ¿El teléfono está copiando archivos?</string>
+    <string name="now_playing">Reproduciendo</string>
+    <string name="queue">Cola</string>
+    <string name="could_not_play">No se pudo reproducir %1$s</string>
 </resources>

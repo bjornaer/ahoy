@@ -41,6 +41,18 @@ class Library(
 
     suspend fun playlistNamesUsing(songId: String) = dao.playlistNamesUsing(songId)
 
+    /** Songs in the order of [ids], skipping unknown and trashed ones. */
+    suspend fun songs(ids: List<String>): List<Song> {
+        // chunked: SQLite caps bound parameters per statement
+        val byId = ids.distinct().chunked(500).flatMap { dao.songsByIds(it) }.associateBy { it.id }
+        return ids.mapNotNull { id -> byId[id]?.takeIf { it.state != SongState.TRASHED } }
+    }
+
+    /** Where the song's file is right now. Lets the player follow renames and deletes mid-queue. */
+    suspend fun fileOf(songId: String): File? = dao.song(songId)?.let {
+        File(if (it.state == SongState.TRASHED) root.trash else root.songs, it.fileName)
+    }
+
     /** Startup work: finish or undo interrupted operations, empty old trash, scan. */
     suspend fun refresh() {
         recover()

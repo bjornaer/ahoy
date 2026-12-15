@@ -29,4 +29,7 @@
     <string name="error_NAME_TAKEN">Another song already has that name.</string>
     <string name="error_NOT_FOUND">That song is gone. Pull down to refresh.</string>
     <string name="error_FILE_OPERATION_FAILED">The file couldn\'t be changed. Is the phone busy copying files?</string>
+    <string name="now_playing">Now playing</string>
+    <string name="queue">Queue</string>
+    <string name="could_not_play">Couldn\'t play %1$s</string>
 </resources>

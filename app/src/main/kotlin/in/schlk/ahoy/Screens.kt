@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.clickable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Checkbox
@@ -66,7 +68,7 @@ fun formatDuration(ms: Long): String = (ms / 1000).let { "%d:%02d".format(it / 6
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SongsScreen(library: Library, openSettings: () -> Unit) {
+fun SongsScreen(library: Library, play: (ids: List<String>, index: Int) -> Unit, openSettings: () -> Unit) {
     val songs by library.songs.collectAsStateWithLifecycle(emptyList())
     var query by rememberSaveable { mutableStateOf("") }
     var sort by rememberSaveable { mutableStateOf(SortBy.TITLE) }
@@ -130,9 +132,10 @@ fun SongsScreen(library: Library, openSettings: () -> Unit) {
             ) {
                 LazyColumn(Modifier.fillMaxSize()) {
                     if (songs.isEmpty()) item { Text(stringResource(R.string.empty_library), Modifier.padding(24.dp)) }
-                    items(shown, key = { it.id }) { song ->
+                    itemsIndexed(shown, key = { _, song -> song.id }) { index, song ->
                         SongRow(
                             song,
+                            onPlay = { play(shown.map { it.id }, index) },
                             onRename = { renaming = song },
                             onDelete = {
                                 scope.launch {
@@ -160,11 +163,11 @@ fun SongsScreen(library: Library, openSettings: () -> Unit) {
 }
 
 @Composable
-private fun SongRow(song: Song, onRename: () -> Unit, onDelete: () -> Unit) {
+private fun SongRow(song: Song, onPlay: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val missing = song.state == SongState.MISSING
     ListItem(
-        modifier = if (missing) Modifier.alpha(0.5f) else Modifier,
+        modifier = Modifier.clickable(onClick = onPlay).let { if (missing) it.alpha(0.5f) else it },
         headlineContent = { Text(song.title, maxLines = 1) },
         supportingContent = {
             val artist = song.artist.ifEmpty { stringResource(R.string.unknown_artist) }

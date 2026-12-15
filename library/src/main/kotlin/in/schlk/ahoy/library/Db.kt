@@ -128,6 +128,9 @@ interface LibraryDao {
     @Query("SELECT * FROM song WHERE id = :id")
     suspend fun song(id: String): Song?
 
+    @Query("SELECT * FROM song WHERE id IN (:ids)")
+    suspend fun songsByIds(ids: List<String>): List<Song>
+
     @Query("SELECT * FROM song WHERE file_name = :name")
     suspend fun songByName(name: String): Song?
 
