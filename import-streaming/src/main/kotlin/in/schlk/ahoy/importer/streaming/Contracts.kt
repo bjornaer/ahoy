@@ -63,7 +63,7 @@ interface AudioAcquirer {
  * in for, but it never fetches anything.
  */
 class StubAudioAcquirer(override val id: ProviderId) : AudioAcquirer {
-    /** Always says "not available": Ahoy does not download music from streaming services. */
+    /** Currently says "not available": Ahoy does not yet download music from streaming services. This must be built */
     override suspend fun acquire(track: RemoteTrack, incomingDir: File): File =
         throw UnsupportedOperationException("No audio backend ships with Ahoy")
 }
