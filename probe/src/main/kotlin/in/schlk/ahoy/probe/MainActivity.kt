@@ -8,6 +8,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.media.MediaPlayer
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.media.MediaScannerConnection
 import android.os.BatteryManager
 import android.os.Build
@@ -20,7 +22,6 @@ import android.widget.TextView
 import com.kyant.taglib.TagLib
 import java.io.File
 import java.net.Inet4Address
-import java.net.NetworkInterface
 import java.net.ServerSocket
 import kotlin.concurrent.thread
 
@@ -51,7 +52,13 @@ class MainActivity : Activity() {
             addView(files)
             addView(log)
         }
-        setContentView(ScrollView(this).apply { addView(col) })
+        setContentView(ScrollView(this).apply {
+            addView(col)
+            setOnApplyWindowInsetsListener { v, i ->
+                val b = i.getInsets(android.view.WindowInsets.Type.systemBars())
+                v.setPadding(b.left, b.top, b.right, b.bottom); i
+            }
+        })
         setup()
     }
 
@@ -63,10 +70,7 @@ class MainActivity : Activity() {
         val marker = File(root, "probe-marker.txt")
         if (marker.exists()) say("MARKER FOUND from earlier install: ${marker.readText()} -> folder survived")
         else { marker.writeText("written ${java.util.Date()}"); say("marker written (none before)") }
-        // ponytail: scanning dirs + marker only; real app scans after every change
-        MediaScannerConnection.scanFile(this, (dirs + marker).map { it.path }.toTypedArray(), null) { p, _ ->
-            runOnUiThread { say("scanned $p") }
-        }
+        scan(*(dirs + marker).toTypedArray())
         say("Now: copy audio from PC into Android/media/$packageName/Songs, then List Songs/.")
     }
 
@@ -81,7 +85,7 @@ class MainActivity : Activity() {
                 addView(button("Tags") { tags(f, write = false) })
                 addView(button("Tag+") { tags(f, write = true) })
                 addView(button("Ren") { rename(f) })
-                addView(button("Del") { say("DELETE ${f.name}: ${pf(f.delete())}"); listSongs() })
+                addView(button("Del") { say("DELETE ${f.name}: ${pf(f.delete())}"); scan(f); listSongs() })
             })
         }
     }
@@ -98,6 +102,7 @@ class MainActivity : Activity() {
         val dot = f.name.lastIndexOf('.').takeIf { it > 0 } ?: f.name.length
         val to = File(f.parentFile, f.name.substring(0, dot) + " (probe)" + f.name.substring(dot))
         say("RENAME ${f.name} -> ${to.name}: ${pf(f.renameTo(to))}")
+        scan(f, to)
         listSongs()
     }
 
@@ -129,14 +134,18 @@ class MainActivity : Activity() {
 
     private fun startServer() {
         val perm = "android.permission.ACCESS_LOCAL_NETWORK"
+        // Starts even when denied, so the report shows whether inbound connections need the permission.
         if (Build.VERSION.SDK_INT >= 37 && checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED) {
-            say("requesting $perm; tap Start again after answering")
+            say("requesting $perm (server starts anyway; restart app after granting to retest)")
             requestPermissions(arrayOf(perm), 1)
-            return
         }
         if (server != null) return say("server already running")
-        val ip = NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }
-            .firstOrNull { it is Inet4Address && it.isSiteLocalAddress }
+        // Wi-Fi network's own address: "first private IPv4" can pick cellular (CGNAT 10.x) or emulator eth0.
+        val cm = getSystemService(ConnectivityManager::class.java)
+        @Suppress("DEPRECATION") val wifi = cm.allNetworks.firstOrNull {
+            cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        }
+        val ip = wifi?.let { cm.getLinkProperties(it) }?.linkAddresses?.map { it.address }?.firstOrNull { it is Inet4Address }
             ?: return say("SERVER: no Wi-Fi IPv4 address")
         val s = runCatching { ServerSocket(8080, 50, ip) }.onFailure { say("SERVER bind: FAIL $it") }.getOrNull() ?: return
         server = s
@@ -156,9 +165,15 @@ class MainActivity : Activity() {
         say("report copied")
     }
 
+    /** MTP shows MediaStore, not the disk: rescan every changed path (old and new) or the PC sees ghosts. */
+    private fun scan(vararg files: File) =
+        MediaScannerConnection.scanFile(this, files.map { it.path }.toTypedArray(), null) { p, uri ->
+            runOnUiThread { say("scanned $p -> ${uri ?: "removed from MediaStore"}") }
+        }
+
     private fun button(label: String, onClick: () -> Unit) = Button(this).apply { text = label; setOnClickListener { onClick() } }
     private fun pf(ok: Boolean) = if (ok) "PASS" else "FAIL"
-    private fun say(msg: String) { log.append(msg + "\n") }
+    private fun say(msg: String) { log.append(msg + "\n"); android.util.Log.i("AhoyProbe", msg) }
 
     override fun onDestroy() {
         player?.release()
