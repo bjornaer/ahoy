@@ -136,7 +136,8 @@ fun NowPlayingScreen(player: Player, back: () -> Unit) {
                 PreviousButton(player)
                 PlayPauseButton(player)
                 NextButton(player)
-                RepeatButton(player)
+                // Media3 default cycles off -> one -> all; spec and most players go off -> all -> one.
+                RepeatButton(player, Modifier, listOf(Player.REPEAT_MODE_OFF, Player.REPEAT_MODE_ALL, Player.REPEAT_MODE_ONE))
             }
             Text(stringResource(R.string.queue), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
             val queueState = rememberLazyListState()
