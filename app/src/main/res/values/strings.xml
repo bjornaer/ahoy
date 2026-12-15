@@ -13,7 +13,6 @@
     <string name="restore">Restore</string>
     <string name="also_title">Also change the title</string>
     <string name="deleted">Moved to trash</string>
-    <string name="delete_used_in">%1$s is in these playlists: %2$s. It stays in them as missing until you restore it.</string>
     <string name="missing">Missing</string>
     <string name="unknown_artist">Unknown artist</string>
     <string name="empty_library">No songs yet. Copy music into the Ahoy folder on your phone, then pull down to refresh.</string>
@@ -32,4 +31,30 @@
     <string name="now_playing">Now playing</string>
     <string name="queue">Queue</string>
     <string name="could_not_play">Couldn\'t play %1$s</string>
+    <string name="playlists">Playlists</string>
+    <string name="new_playlist">New playlist</string>
+    <string name="name">Name</string>
+    <string name="create">Create</string>
+    <string name="add_to_playlist">Add to playlist</string>
+    <string name="added_to">Added to %1$s</string>
+    <string name="clear_selection">Clear selection</string>
+    <string name="remove_from_playlist">Remove from playlist</string>
+    <string name="reorder">Drag to reorder</string>
+    <string name="delete_playlist_confirm">Delete %1$s? The songs stay in your library.</string>
+    <string name="delete_songs_used_in">These songs are in these playlists: %1$s. They stay in them as missing until you restore them.</string>
+    <string name="rebuild_playlists">Rebuild playlist files</string>
+    <string name="rebuilt_playlists">Playlist files rebuilt</string>
+    <string name="empty_playlists">No playlists yet. Tap + to make one, or long-press songs to select them.</string>
+    <string name="empty_playlist">This playlist is empty. Add songs from the Songs screen.</string>
+    <string name="error_playlist_taken">There\'s already a playlist with that name.</string>
+    <plurals name="n_songs">
+        <item quantity="one">%d song</item>
+        <item quantity="other">%d songs</item>
+    </plurals>
+    <string name="more">More</string>
+    <string name="play_all">Play all</string>
+    <plurals name="n_selected">
+        <item quantity="one">%d selected</item>
+        <item quantity="other">%d selected</item>
+    </plurals>
 </resources>

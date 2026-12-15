@@ -38,6 +38,9 @@ class Library(
 
     val songs = dao.songs()
     val trashed = dao.trashed()
+    val playlists = dao.playlistSummaries()
+
+    fun entries(playlistId: String) = dao.entriesWithSongs(playlistId)
 
     suspend fun playlistNamesUsing(songId: String) = dao.playlistNamesUsing(songId)
 
@@ -78,6 +81,7 @@ class Library(
         if (alsoTitle && writeTitle(file, base)) {
             dao.update(dao.song(songId)!!.copy(title = base, size = file.length(), mtime = file.lastModified(), sha256 = sha256(file)))
         }
+        syncPlaylistFiles()
     }
 
     /** Moves the file to .trash/<id>.<ext>; [restore] undoes it for 30 days. */
@@ -88,6 +92,7 @@ class Library(
             val src = File(root.songs, song.fileName)
             !src.exists() || src.renameTo(File(root.trash, to)) // a missing song has no file to move
         }
+        syncPlaylistFiles()
     }
 
     /** Back into Songs/ under its old name, or "name (2).ext" if that is taken now. */
@@ -98,6 +103,7 @@ class Library(
             val src = File(root.trash, song.fileName)
             !src.exists() || src.renameTo(File(root.songs, to)) // no file: next scan marks it missing
         }
+        syncPlaylistFiles()
     }
 
     suspend fun purgeExpiredTrash() = locked {
@@ -107,6 +113,7 @@ class Library(
                 !f.exists() || f.delete()
             }
         }
+        syncPlaylistFiles()
     }
 
     /**
@@ -161,6 +168,115 @@ class Library(
         for (gone in orphans) if (gone.state != SongState.MISSING) dao.update(gone.copy(state = SongState.MISSING))
 
         if (changed.isNotEmpty()) onFilesChanged(changed)
+        syncPlaylistFiles()
+    }
+
+    // --- Playlists. The database is the truth; Playlists/<name>.m3u8 is a copy for the PC. ---
+
+    suspend fun createPlaylist(name: String): String = locked {
+        val n = checkedPlaylistName(name)
+        if (dao.playlistByName(n) != null) fail(LibraryException.Problem.NAME_TAKEN)
+        val id = newId()
+        dao.insert(Playlist(id, n, now(), now()))
+        writePlaylistFile(id)
+        id
+    }
+
+    suspend fun renamePlaylist(playlistId: String, name: String) = locked {
+        val playlist = dao.playlist(playlistId) ?: fail(LibraryException.Problem.NOT_FOUND)
+        val n = checkedPlaylistName(name)
+        if (n == playlist.name) return@locked
+        val other = dao.playlistByName(n)
+        if (other != null && other.id != playlistId) fail(LibraryException.Problem.NAME_TAKEN)
+        dao.update(playlist.copy(name = n, updatedAt = now()))
+        val old = playlistFile(playlist.name)
+        old.delete() // before writing: a case-only rename is the same file on this storage
+        onFilesChanged(listOf(old))
+        writePlaylistFile(playlistId)
+    }
+
+    /** Removes the playlist, its entries (FK cascade) and its .m3u8. Songs stay. */
+    suspend fun deletePlaylist(playlistId: String) = locked {
+        val playlist = dao.playlist(playlistId) ?: return@locked
+        dao.deletePlaylist(playlistId)
+        val file = playlistFile(playlist.name)
+        file.delete()
+        onFilesChanged(listOf(file))
+    }
+
+    /** Appends; a song can be in a playlist more than once. */
+    suspend fun addToPlaylist(playlistId: String, songIds: List<String>) = locked {
+        val playlist = dao.playlist(playlistId) ?: fail(LibraryException.Problem.NOT_FOUND)
+        db.withTransaction {
+            var position = dao.entryCount(playlistId)
+            for (songId in songIds) dao.insert(PlaylistEntry(newId(), playlistId, position++, songId))
+            dao.update(playlist.copy(updatedAt = now()))
+        }
+        writePlaylistFile(playlistId)
+    }
+
+    suspend fun removeEntries(playlistId: String, entryIds: List<String>) = locked {
+        db.withTransaction {
+            dao.deleteEntries(entryIds)
+            dao.renumberEntries()
+            dao.playlist(playlistId)?.let { dao.update(it.copy(updatedAt = now())) }
+        }
+        writePlaylistFile(playlistId)
+    }
+
+    /** [entryIds] in their new order, as the UI shows them after a drag. Rewritten in one transaction. */
+    suspend fun reorder(playlistId: String, entryIds: List<String>) = locked {
+        db.withTransaction {
+            val current = dao.entries(playlistId)
+            // Ignore a stale order (entries added or removed meanwhile) rather than corrupting positions.
+            if (current.map { it.id }.toSet() != entryIds.toSet() || current.size != entryIds.size) return@withTransaction
+            val position = current.associate { it.id to it.position }
+            entryIds.forEachIndexed { index, id -> if (position[id] != index) dao.setPosition(id, index) }
+            dao.playlist(playlistId)?.let { dao.update(it.copy(updatedAt = now())) }
+        }
+        writePlaylistFile(playlistId)
+    }
+
+    /** Settings > Rebuild playlists (A4): every .m3u8 written again from the database. */
+    suspend fun rebuildPlaylistFiles() = locked {
+        root.ensureDirs()
+        syncPlaylistFiles()
+    }
+
+    private fun playlistFile(name: String) = File(root.playlists, "$name.m3u8")
+
+    private fun checkedPlaylistName(name: String): String {
+        val n = name.trim()
+        checkName(n, "$n.m3u8") // the name is also a file name
+        return n
+    }
+
+    private suspend fun syncPlaylistFiles() {
+        for (playlist in dao.allPlaylists()) writePlaylistFile(playlist.id)
+    }
+
+    /** Writes only when the text changed, so a sync after every library change stays cheap. */
+    private suspend fun writePlaylistFile(playlistId: String) {
+        val playlist = dao.playlist(playlistId) ?: return
+        val text = buildString {
+            append("#EXTM3U\n")
+            for ((entry, song) in dao.entriesWithSongsNow(playlistId)) {
+                val artist = song?.artist ?: entry.wantedArtist
+                val title = song?.title ?: entry.wantedTitle
+                val label = listOfNotNull(artist, title).filter { it.isNotEmpty() }.joinToString(" - ").replace('\n', ' ')
+                if (song == null || song.state == SongState.TRASHED) {
+                    append("# missing: ").append(label).append('\n')
+                } else {
+                    append("#EXTINF:").append(song.durationMs / 1000).append(',').append(label).append('\n')
+                    append("../Songs/").append(song.fileName).append('\n')
+                }
+            }
+        }
+        val file = playlistFile(playlist.name)
+        if (file.isFile && file.readText() == text) return
+        file.parentFile?.mkdirs()
+        file.writeText(text)
+        onFilesChanged(listOf(file))
     }
 
     private suspend fun <T> locked(block: suspend () -> T): T = withContext(Dispatchers.IO) { lock.withLock { block() } }

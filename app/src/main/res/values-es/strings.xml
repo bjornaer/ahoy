@@ -12,7 +12,6 @@
     <string name="restore">Restaurar</string>
     <string name="also_title">Cambiar también el título</string>
     <string name="deleted">Movida a la papelera</string>
-    <string name="delete_used_in">%1$s está en estas listas: %2$s. Seguirá en ellas como faltante hasta que la restaures.</string>
     <string name="missing">Falta</string>
     <string name="unknown_artist">Artista desconocido</string>
     <string name="empty_library">Todavía no hay canciones. Copia música a la carpeta de Ahoy en el teléfono y desliza hacia abajo para actualizar.</string>
@@ -31,4 +30,32 @@
     <string name="now_playing">Reproduciendo</string>
     <string name="queue">Cola</string>
     <string name="could_not_play">No se pudo reproducir %1$s</string>
+    <string name="playlists">Listas</string>
+    <string name="new_playlist">Nueva lista</string>
+    <string name="name">Nombre</string>
+    <string name="create">Crear</string>
+    <string name="add_to_playlist">Añadir a una lista</string>
+    <string name="added_to">Añadida a %1$s</string>
+    <string name="clear_selection">Quitar selección</string>
+    <string name="remove_from_playlist">Quitar de la lista</string>
+    <string name="reorder">Arrastra para reordenar</string>
+    <string name="delete_playlist_confirm">¿Eliminar %1$s? Las canciones se quedan en tu biblioteca.</string>
+    <string name="delete_songs_used_in">Estas canciones están en estas listas: %1$s. Seguirán en ellas como faltantes hasta que las restaures.</string>
+    <string name="rebuild_playlists">Regenerar archivos de listas</string>
+    <string name="rebuilt_playlists">Archivos de listas regenerados</string>
+    <string name="empty_playlists">Todavía no hay listas. Toca + para crear una o mantén pulsadas canciones para seleccionarlas.</string>
+    <string name="empty_playlist">Esta lista está vacía. Añade canciones desde la pantalla Canciones.</string>
+    <string name="error_playlist_taken">Ya hay una lista con ese nombre.</string>
+    <plurals name="n_songs">
+        <item quantity="one">%d canción</item>
+        <item quantity="many">%d canciones</item>
+        <item quantity="other">%d canciones</item>
+    </plurals>
+    <string name="more">Más</string>
+    <string name="play_all">Reproducir todo</string>
+    <plurals name="n_selected">
+        <item quantity="one">%d seleccionada</item>
+        <item quantity="many">%d seleccionadas</item>
+        <item quantity="other">%d seleccionadas</item>
+    </plurals>
 </resources>

@@ -11,6 +11,19 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.activity.compose.BackHandler
+import android.widget.Toast
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Checkbox
@@ -39,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -66,7 +80,7 @@ fun problemText(p: LibraryException.Problem) = when (p) {
 
 fun formatDuration(ms: Long): String = (ms / 1000).let { "%d:%02d".format(it / 60, it % 60) }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun SongsScreen(library: Library, play: (ids: List<String>, index: Int) -> Unit, openSettings: () -> Unit) {
     val songs by library.songs.collectAsStateWithLifecycle(emptyList())
@@ -75,7 +89,9 @@ fun SongsScreen(library: Library, play: (ids: List<String>, index: Int) -> Unit,
     var sortMenu by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<Song?>(null) }
-    var confirmDelete by remember { mutableStateOf<Pair<Song, List<String>>?>(null) }
+    var adding by remember { mutableStateOf<List<String>?>(null) }
+    var confirmDelete by remember { mutableStateOf<Pair<List<String>, List<String>>?>(null) }
+    var selected by rememberSaveable { mutableStateOf(listOf<String>()) }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val res = LocalResources.current
@@ -85,35 +101,58 @@ fun SongsScreen(library: Library, play: (ids: List<String>, index: Int) -> Unit,
         songs.filter { q.isEmpty() || it.title.contains(q, true) || it.artist.contains(q, true) || it.album.contains(q, true) }
             .sortedWith(sort.order)
     }
+    BackHandler(enabled = selected.isNotEmpty()) { selected = emptyList() }
 
-    fun trash(song: Song) = scope.launch {
-        try {
-            library.trash(song.id)
-        } catch (e: LibraryException) {
-            snackbar.showSnackbar(res.getString(problemText(e.problem)))
-            return@launch
+    fun trash(ids: List<String>) = scope.launch {
+        val done = mutableListOf<String>()
+        for (id in ids) {
+            try {
+                library.trash(id); done += id
+            } catch (e: LibraryException) {
+                snackbar.showSnackbar(res.getString(problemText(e.problem)))
+            }
         }
-        if (snackbar.showSnackbar(res.getString(R.string.deleted), res.getString(R.string.undo)) == SnackbarResult.ActionPerformed) {
-            runCatching { library.restore(song.id) }
+        if (done.isNotEmpty() && snackbar.showSnackbar(res.getString(R.string.deleted), res.getString(R.string.undo)) == SnackbarResult.ActionPerformed) {
+            for (id in done) runCatching { library.restore(id) }
         }
+    }
+
+    // Spec: deleting names the playlists that use the songs first.
+    fun askTrash(ids: List<String>) = scope.launch {
+        selected = emptyList()
+        val used = ids.flatMap { library.playlistNamesUsing(it) }.distinct()
+        if (used.isEmpty()) trash(ids) else confirmDelete = ids to used
     }
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.songs)) },
-                actions = {
-                    Box {
-                        TextButton(onClick = { sortMenu = true }) { Text(stringResource(sort.label)) }
-                        DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
-                            SortBy.entries.forEach {
-                                DropdownMenuItem(text = { Text(stringResource(it.label)) }, onClick = { sort = it; sortMenu = false })
+            if (selected.isNotEmpty()) {
+                TopAppBar(
+                    title = { Text(pluralStringResource(R.plurals.n_selected, selected.size, selected.size)) },
+                    navigationIcon = {
+                        IconButton(onClick = { selected = emptyList() }) { Icon(Icons.Default.Close, stringResource(R.string.clear_selection)) }
+                    },
+                    actions = {
+                        IconButton(onClick = { adding = selected; selected = emptyList() }) { Icon(Icons.Default.Add, stringResource(R.string.add_to_playlist)) }
+                        IconButton(onClick = { askTrash(selected) }) { Icon(Icons.Default.Delete, stringResource(R.string.delete)) }
+                    },
+                )
+            } else {
+                TopAppBar(
+                    title = { Text(stringResource(R.string.songs)) },
+                    actions = {
+                        Box {
+                            TextButton(onClick = { sortMenu = true }) { Text(stringResource(sort.label)) }
+                            DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                                SortBy.entries.forEach {
+                                    DropdownMenuItem(text = { Text(stringResource(it.label)) }, onClick = { sort = it; sortMenu = false })
+                                }
                             }
                         }
-                    }
-                    TextButton(onClick = openSettings) { Text(stringResource(R.string.settings)) }
-                },
-            )
+                        IconButton(onClick = openSettings) { Icon(Icons.Default.Settings, stringResource(R.string.settings)) }
+                    },
+                )
+            }
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
@@ -133,16 +172,17 @@ fun SongsScreen(library: Library, play: (ids: List<String>, index: Int) -> Unit,
                 LazyColumn(Modifier.fillMaxSize()) {
                     if (songs.isEmpty()) item { Text(stringResource(R.string.empty_library), Modifier.padding(24.dp)) }
                     itemsIndexed(shown, key = { _, song -> song.id }) { index, song ->
+                        val isSelected = song.id in selected
+                        fun toggle() { selected = if (isSelected) selected - song.id else selected + song.id }
                         SongRow(
                             song,
-                            onPlay = { play(shown.map { it.id }, index) },
+                            selecting = selected.isNotEmpty(),
+                            isSelected = isSelected,
+                            onClick = { if (selected.isNotEmpty()) toggle() else play(shown.map { it.id }, index) },
+                            onLongClick = { toggle() },
+                            onAdd = { adding = listOf(song.id) },
                             onRename = { renaming = song },
-                            onDelete = {
-                                scope.launch {
-                                    val used = library.playlistNamesUsing(song.id)
-                                    if (used.isEmpty()) trash(song) else confirmDelete = song to used
-                                }
-                            },
+                            onDelete = { askTrash(listOf(song.id)) },
                         )
                     }
                 }
@@ -151,37 +191,54 @@ fun SongsScreen(library: Library, play: (ids: List<String>, index: Int) -> Unit,
     }
 
     renaming?.let { song -> RenameDialog(library, song, onDone = { renaming = null }) }
-
-    confirmDelete?.let { (song, playlists) ->
+    adding?.let { ids ->
+        AddToPlaylistDialog(library, ids, onDone = { name ->
+            adding = null
+            if (name != null) scope.launch { snackbar.showSnackbar(res.getString(R.string.added_to, name)) }
+        })
+    }
+    confirmDelete?.let { (ids, playlists) ->
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
-            text = { Text(stringResource(R.string.delete_used_in, song.title, playlists.joinToString())) },
-            confirmButton = { TextButton(onClick = { confirmDelete = null; trash(song) }) { Text(stringResource(R.string.delete)) } },
+            text = { Text(stringResource(R.string.delete_songs_used_in, playlists.joinToString())) },
+            confirmButton = { TextButton(onClick = { confirmDelete = null; trash(ids) }) { Text(stringResource(R.string.delete)) } },
             dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SongRow(song: Song, onPlay: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit) {
+private fun SongRow(
+    song: Song,
+    selecting: Boolean,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onAdd: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit,
+) {
     var menu by remember { mutableStateOf(false) }
     val missing = song.state == SongState.MISSING
     ListItem(
-        modifier = Modifier.clickable(onClick = onPlay).let { if (missing) it.alpha(0.5f) else it },
+        modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick).let { if (missing) it.alpha(0.5f) else it },
+        leadingContent = if (selecting) ({ Checkbox(checked = isSelected, onCheckedChange = { onClick() }) }) else null,
         headlineContent = { Text(song.title, maxLines = 1) },
         supportingContent = {
             val artist = song.artist.ifEmpty { stringResource(R.string.unknown_artist) }
             Text(if (missing) "${stringResource(R.string.missing)} · $artist" else "$artist · ${formatDuration(song.durationMs)}", maxLines = 1)
         },
-        trailingContent = {
+        trailingContent = if (selecting) null else ({
             Box {
-                TextButton(onClick = { menu = true }) { Text("⋮", style = MaterialTheme.typography.titleLarge) }
+                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.more)) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text(stringResource(R.string.add_to_playlist)) }, onClick = { menu = false; onAdd() })
                     DropdownMenuItem(text = { Text(stringResource(R.string.rename)) }, onClick = { menu = false; onRename() })
                     DropdownMenuItem(text = { Text(stringResource(R.string.delete)) }, onClick = { menu = false; onDelete() })
                 }
             }
-        },
+        }),
     )
 }
 
@@ -234,6 +291,7 @@ private fun RenameDialog(library: Library, song: Song, onDone: () -> Unit) {
 @Composable
 fun SettingsScreen(library: Library, back: () -> Unit, openTrash: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var scanning by remember { mutableStateOf(false) }
     Scaffold(topBar = {
         TopAppBar(
@@ -246,6 +304,12 @@ fun SettingsScreen(library: Library, back: () -> Unit, openTrash: () -> Unit) {
                 Text(stringResource(R.string.rescan))
             }
             TextButton(onClick = openTrash) { Text(stringResource(R.string.trash)) }
+            TextButton(onClick = {
+                scope.launch {
+                    library.rebuildPlaylistFiles()
+                    Toast.makeText(context, R.string.rebuilt_playlists, Toast.LENGTH_SHORT).show()
+                }
+            }) { Text(stringResource(R.string.rebuild_playlists)) }
             Text(stringResource(R.string.uninstall_warning), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(12.dp))
         }
     }

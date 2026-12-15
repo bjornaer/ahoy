@@ -32,6 +32,8 @@ dependencies {
     implementation("androidx.media3:media3-ui-compose-material3:1.11.1")
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-core")
+    implementation("sh.calvin.reorderable:reorderable:3.1.0") // drag to reorder playlists (Apache-2.0)
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
 }

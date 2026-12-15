@@ -9,6 +9,9 @@ import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import androidx.room.Relation
+import androidx.room.Transaction
+import androidx.room.Embedded
 import androidx.room.RoomDatabase
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
@@ -114,6 +117,14 @@ object JournalKind {
     const val PURGE = "purge"
 }
 
+data class PlaylistSummary(@Embedded val playlist: Playlist, val count: Int)
+
+/** An entry and its song; song is null for an entry that was never matched or whose song was purged. */
+data class EntryWithSong(
+    @Embedded val entry: PlaylistEntry,
+    @Relation(parentColumn = "song_id", entityColumn = "id") val song: Song?,
+)
+
 @Dao
 interface LibraryDao {
     @Query("SELECT * FROM song WHERE state != 'trashed' ORDER BY title COLLATE NOCASE")
@@ -168,11 +179,34 @@ interface LibraryDao {
     @Insert suspend fun insert(row: Journal)
     @Query("DELETE FROM journal WHERE id = :id") suspend fun deleteJournal(id: String)
 
-    // Used by tests and, from step 4, by playlists.
     @Insert suspend fun insert(playlist: Playlist)
     @Insert suspend fun insert(entry: PlaylistEntry)
+    @Update suspend fun update(playlist: Playlist)
+
+    @Query("SELECT p.*, (SELECT COUNT(*) FROM playlist_entry e WHERE e.playlist_id = p.id) AS count FROM playlist p ORDER BY p.name COLLATE NOCASE")
+    fun playlistSummaries(): Flow<List<PlaylistSummary>>
+
+    @Query("SELECT * FROM playlist") suspend fun allPlaylists(): List<Playlist>
+    @Query("SELECT * FROM playlist WHERE id = :id") suspend fun playlist(id: String): Playlist?
+    @Query("SELECT * FROM playlist WHERE name = :name") suspend fun playlistByName(name: String): Playlist?
+    @Query("DELETE FROM playlist WHERE id = :id") suspend fun deletePlaylist(id: String)
+
     @Query("SELECT * FROM playlist_entry WHERE playlist_id = :playlistId ORDER BY position")
     suspend fun entries(playlistId: String): List<PlaylistEntry>
+
+    @Transaction
+    @Query("SELECT * FROM playlist_entry WHERE playlist_id = :playlistId ORDER BY position")
+    fun entriesWithSongs(playlistId: String): Flow<List<EntryWithSong>>
+
+    @Transaction
+    @Query("SELECT * FROM playlist_entry WHERE playlist_id = :playlistId ORDER BY position")
+    suspend fun entriesWithSongsNow(playlistId: String): List<EntryWithSong>
+
+    @Query("SELECT COUNT(*) FROM playlist_entry WHERE playlist_id = :playlistId")
+    suspend fun entryCount(playlistId: String): Int
+
+    @Query("DELETE FROM playlist_entry WHERE id IN (:ids)") suspend fun deleteEntries(ids: List<String>)
+    @Query("UPDATE playlist_entry SET position = :position WHERE id = :id") suspend fun setPosition(id: String, position: Int)
 }
 
 @Database(
