@@ -59,4 +59,31 @@
     </plurals>
     <string name="theme">Theme</string>
     <string name="theme_system">System</string>
+    <string name="import_from_computer">Import from computer</string>
+    <string name="find_duplicates">Find duplicates</string>
+    <string name="duplicates">Duplicates</string>
+    <string name="windows" translatable="false">Windows</string>
+    <string name="mac" translatable="false">Mac</string>
+    <string name="linux" translatable="false">Linux</string>
+    <string name="usb_unknown">Plug in the cable. If nothing changes here, carry on with the steps below.</string>
+    <string name="usb_plug_in">Plug the phone into the computer.</string>
+    <string name="usb_turn_on_transfer">Connected. Tap the USB notification and choose File transfer.</string>
+    <string name="usb_ready">File transfer is on.</string>
+    <string name="open_usb_settings">Open USB settings</string>
+    <string name="steps_windows">1. Open File Explorer.\n2. Open the phone, then Internal shared storage.\n3. Go to %1$s.\n4. Copy your songs into that folder.</string>
+    <string name="steps_mac">macOS can\'t open Android phones by itself. Install OpenMTP (free), open the phone in it and copy your songs into %1$s. Copying over Wi-Fi is coming in a later build.</string>
+    <string name="steps_linux">Open the phone in your file manager and copy songs into %1$s, or run:</string>
+    <string name="copy">Copy</string>
+    <string name="done">Done</string>
+    <string name="arrived">Arrived: %1$d</string>
+    <string name="checking">Checking…</string>
+    <string name="no_duplicates">No duplicates to review.</string>
+    <string name="identical">Identical file</string>
+    <string name="likely_duplicate">Likely duplicate</string>
+    <string name="similar_name">Similar name</string>
+    <string name="keep_this">Keep this one</string>
+    <string name="keep_both">Keep both</string>
+    <string name="decide_later">Decide later</string>
+    <string name="in_no_playlist">In no playlist</string>
+    <string name="play">Play</string>
 </resources>

@@ -7,6 +7,7 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Relation
@@ -174,6 +175,10 @@ interface LibraryDao {
     @Query("""UPDATE playlist_entry SET position = (SELECT COUNT(*) FROM playlist_entry e
               WHERE e.playlist_id = playlist_entry.playlist_id AND e.position < playlist_entry.position)""")
     suspend fun renumberEntries()
+
+    @Query("SELECT * FROM duplicate_decision") suspend fun decisions(): List<DuplicateDecision>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(decision: DuplicateDecision)
+    @Query("UPDATE playlist_entry SET song_id = :to WHERE song_id = :from") suspend fun moveEntries(from: String, to: String)
 
     @Query("SELECT * FROM journal") suspend fun journal(): List<Journal>
     @Insert suspend fun insert(row: Journal)

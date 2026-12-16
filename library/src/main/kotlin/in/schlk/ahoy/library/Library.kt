@@ -36,6 +36,9 @@ class Library(
     // ponytail: one lock for every file+db operation; per-song locks only if a profile ever asks.
     private val lock = Mutex()
 
+    /** Sizes of new files seen by the last settling scan. */
+    private val settling = HashMap<String, Long>()
+
     val songs = dao.songs()
     val trashed = dao.trashed()
     val playlists = dao.playlistSummaries()
@@ -62,6 +65,28 @@ class Library(
         purgeExpiredTrash()
         scan()
     }
+
+    // --- Duplicates (rules in Duplicates.kt). The user decides; nothing is deleted here by itself. ---
+
+    /** Pairs to review, minus those marked Keep both. "Decide later" stores nothing, so the pair comes back. */
+    suspend fun duplicates(): List<DuplicatePair> = withContext(Dispatchers.Default) {
+        val keptBoth = dao.decisions().mapTo(HashSet()) { it.songA to it.songB }
+        findDuplicates(dao.liveSongs().filter { it.state == SongState.PRESENT })
+            .filter { pairKey(it.a.id, it.b.id) !in keptBoth }
+    }
+
+    suspend fun keepBoth(a: String, b: String) {
+        val (x, y) = pairKey(a, b)
+        dao.insert(DuplicateDecision(x, y, KEEP_BOTH, now()))
+    }
+
+    /** Playlist entries move to [keep] first, then [drop] goes to the trash (undo from Trash). */
+    suspend fun keepOne(keep: String, drop: String) {
+        locked { dao.moveEntries(drop, keep) }
+        trash(drop)
+    }
+
+    private fun pairKey(a: String, b: String) = if (a < b) a to b else b to a
 
     /** Renames the file (extension kept) and, if asked, the title tag. */
     suspend fun rename(songId: String, newName: String, alsoTitle: Boolean) = locked {
@@ -129,7 +154,11 @@ class Library(
     }
 
     /** Spec scanning rules. Returns nothing; Room flows update the UI. */
-    suspend fun scan() = locked {
+    /**
+     * [settle]: skip a new file until it has the same size on two scans in a row, so a song still
+     * being copied over USB is not added half-written (test C1). The import screen scans like this.
+     */
+    suspend fun scan(settle: Boolean = false) = locked {
         val changed = root.ensureDirs().toMutableList()
 
         // Audio dropped in the root or a subfolder moves into Songs/.
@@ -149,6 +178,7 @@ class Library(
         for (f in files) {
             val song = byName[f.name.lowercase()]
             when {
+                song == null && settle && settling.put(f.name, f.length()) != f.length() -> Unit
                 song == null -> {
                     val sha = sha256(f)
                     // Same bytes as a song whose file is gone: renamed on the PC, keep the id (and playlists).
@@ -349,6 +379,7 @@ class Library(
     }
 
     companion object {
+        const val KEEP_BOTH = "keep_both"
         const val TRASH_KEEP_MS = 30L * 24 * 60 * 60 * 1000
         val AUDIO_EXTENSIONS = setOf("mp3", "m4a", "aac", "flac", "ogg", "opus", "wav")
 

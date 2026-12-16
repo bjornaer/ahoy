@@ -60,4 +60,28 @@
     </plurals>
     <string name="theme">Tema</string>
     <string name="theme_system">Sistema</string>
+    <string name="import_from_computer">Importar desde el ordenador</string>
+    <string name="find_duplicates">Buscar duplicados</string>
+    <string name="duplicates">Duplicados</string>
+    <string name="usb_unknown">Conecta el cable. Si aquí no cambia nada, sigue con los pasos de abajo.</string>
+    <string name="usb_plug_in">Conecta el teléfono al ordenador.</string>
+    <string name="usb_turn_on_transfer">Conectado. Toca la notificación USB y elige Transferencia de archivos.</string>
+    <string name="usb_ready">La transferencia de archivos está activada.</string>
+    <string name="open_usb_settings">Abrir ajustes USB</string>
+    <string name="steps_windows">1. Abre el Explorador de archivos.\n2. Abre el teléfono y luego Almacenamiento interno compartido.\n3. Ve a %1$s.\n4. Copia tus canciones en esa carpeta.</string>
+    <string name="steps_mac">macOS no abre teléfonos Android por sí solo. Instala OpenMTP (gratis), abre el teléfono y copia tus canciones en %1$s. La copia por Wi-Fi llegará en una versión posterior.</string>
+    <string name="steps_linux">Abre el teléfono en el gestor de archivos y copia las canciones en %1$s, o ejecuta:</string>
+    <string name="copy">Copiar</string>
+    <string name="done">Listo</string>
+    <string name="arrived">Recibidas: %1$d</string>
+    <string name="checking">Comprobando…</string>
+    <string name="no_duplicates">No hay duplicados que revisar.</string>
+    <string name="identical">Archivo idéntico</string>
+    <string name="likely_duplicate">Probable duplicado</string>
+    <string name="similar_name">Nombre parecido</string>
+    <string name="keep_this">Quedarme esta</string>
+    <string name="keep_both">Quedarme ambas</string>
+    <string name="decide_later">Decidir más tarde</string>
+    <string name="in_no_playlist">En ninguna lista</string>
+    <string name="play">Reproducir</string>
 </resources>

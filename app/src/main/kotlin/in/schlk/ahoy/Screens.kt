@@ -297,7 +297,7 @@ private fun RenameDialog(library: Library, song: Song, onDone: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(library: Library, themeId: String, onTheme: (String) -> Unit, back: () -> Unit, openTrash: () -> Unit) {
+fun SettingsScreen(library: Library, themeId: String, onTheme: (String) -> Unit, back: () -> Unit, openTrash: () -> Unit, openImport: () -> Unit, openDuplicates: () -> Unit) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var scanning by remember { mutableStateOf(false) }
@@ -314,6 +314,8 @@ fun SettingsScreen(library: Library, themeId: String, onTheme: (String) -> Unit,
             TextButton(colors = onGradientButtonColors(), enabled = !scanning, onClick = { scope.launch { scanning = true; library.refresh(); scanning = false } }) {
                 Text(stringResource(R.string.rescan))
             }
+            TextButton(onClick = openImport, colors = onGradientButtonColors()) { Text(stringResource(R.string.import_from_computer)) }
+            TextButton(onClick = openDuplicates, colors = onGradientButtonColors()) { Text(stringResource(R.string.find_duplicates)) }
             TextButton(onClick = openTrash, colors = onGradientButtonColors()) { Text(stringResource(R.string.trash)) }
             TextButton(colors = onGradientButtonColors(), onClick = {
                 scope.launch {
