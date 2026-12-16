@@ -258,4 +258,16 @@ class LibraryTest {
         assertEquals("An Artist", song.credit)
         assertTrue(dao.journal().isEmpty())
     }
+
+    @Test fun restoreEntryPutsItBackWhereItWas() = runBlocking {
+        val id = lib.importPlaylist("Undo", listOf("A", "B", "C").map { WantedTrack(it, "Artist", null, null, null) to null }, null)
+        val removed = lib.entriesNow(id)[1]
+        lib.removeEntries(id, listOf(removed.id))
+        assertEquals(listOf("A", "C"), lib.entriesNow(id).map { it.wantedTitle })
+        lib.restoreEntry(removed)
+        assertEquals(listOf("A", "B", "C"), lib.entriesNow(id).map { it.wantedTitle })
+        assertEquals(listOf(0, 1, 2), lib.entriesNow(id).map { it.position })
+        lib.restoreEntry(removed) // a second Undo tap must not duplicate it
+        assertEquals(3, lib.entriesNow(id).size)
+    }
 }

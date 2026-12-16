@@ -384,6 +384,22 @@ class Library(
         writePlaylistFile(playlistId)
     }
 
+    /** Undo for [removeEntries]: puts [entry] back at its old position, unless its playlist is gone. */
+    suspend fun restoreEntry(entry: PlaylistEntry) = locked {
+        val restored = db.withTransaction {
+            if (dao.playlist(entry.playlistId) == null || dao.entry(entry.id) != null) return@withTransaction false
+            val current = dao.entries(entry.playlistId).map { it.id }
+            // A song trashed meanwhile leaves the entry wanted (missing), as a removal of the song would have.
+            val songId = entry.songId?.takeIf { dao.song(it)?.state == SongState.PRESENT }
+            dao.insert(entry.copy(songId = songId, position = current.size))
+            val order = current.toMutableList().apply { add(entry.position.coerceIn(0, size), entry.id) }
+            order.forEachIndexed { index, id -> dao.setPosition(id, index) }
+            dao.playlist(entry.playlistId)?.let { dao.update(it.copy(updatedAt = now())) }
+            true
+        }
+        if (restored) writePlaylistFile(entry.playlistId)
+    }
+
     /** [entryIds] in their new order, as the UI shows them after a drag. Rewritten in one transaction. */
     suspend fun reorder(playlistId: String, entryIds: List<String>) = locked {
         db.withTransaction {

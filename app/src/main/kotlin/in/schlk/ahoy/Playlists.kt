@@ -50,6 +50,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.schlk.ahoy.library.EntryWithSong
@@ -246,9 +250,8 @@ fun PlaylistScreen(
 
     val withNotification = rememberNotificationGate()
 
-    // Runs in the download queue, so it keeps going after the user leaves this playlist.
-    fun queueEntryDownload(row: EntryWithSong, source: String) = withNotification {
-        scope.launch {
+    /** Queues (or retries) one entry's download. Call DownloadWorker.enqueue once after the batch. */
+    suspend fun downloadEntry(row: EntryWithSong, source: String) {
             val failed = downloadJobs.lastOrNull { it.entryId == row.entry.id && it.state == "failed" }?.let { library.downloadJob(it.id) }
             if (failed != null) {
                 retryDownloads(context, library, listOf(failed))
@@ -265,8 +268,31 @@ fun PlaylistScreen(
                     pageUrl = entry.wantedPageUrl,
                 )
                 queueStreamingDownload(library, source, wanted, entry.id)
-                DownloadWorker.enqueue(context)
             }
+    }
+
+    // Runs in the download queue, so it keeps going after the user leaves this playlist.
+    fun queueEntryDownload(row: EntryWithSong, source: String) = withNotification {
+        scope.launch { downloadEntry(row, source); DownloadWorker.enqueue(context) }
+    }
+
+    // Only entries that came from Spotify or YouTube know where to download from; file imports can't.
+    fun EntryWithSong.downloadSource(): String? = when {
+        playable() || entry.wantedRemoteId.isNullOrEmpty() -> null
+        downloadJobs.any { it.entryId == entry.id && (it.state == "queued" || it.state == "running") } -> null
+        entry.wantedSource == "SPOTIFY" -> DownloadWorker.SOURCE_SPOTIFY
+        entry.wantedSource == "YOUTUBE" -> DownloadWorker.SOURCE_YOUTUBE
+        else -> null
+    }
+    val downloadable = rows.filter { it.downloadSource() != null }
+
+    val snackbar = remember { SnackbarHostState() }
+    val resources = LocalResources.current
+    fun removeEntry(row: EntryWithSong) = scope.launch {
+        library.removeEntries(playlistId, listOf(row.entry.id))
+        val title = row.song?.title ?: row.entry.wantedTitle.orEmpty()
+        if (snackbar.showSnackbar(resources.getString(R.string.removed_from_playlist, title), resources.getString(R.string.undo)) == SnackbarResult.ActionPerformed) {
+            library.restoreEntry(row.entry)
         }
     }
 
@@ -276,7 +302,7 @@ fun PlaylistScreen(
         play(playable.map { it.song!!.id }, row?.let { playable.indexOf(it) }?.coerceAtLeast(0) ?: 0)
     }
 
-    Scaffold(containerColor = Color.Transparent, topBar = {
+    Scaffold(containerColor = Color.Transparent, snackbarHost = { SnackbarHost(snackbar) }, topBar = {
         TopAppBar(
             colors = barColors(),
             title = { Text(name, maxLines = 1) },
@@ -286,6 +312,20 @@ fun PlaylistScreen(
                 Box {
                     IconButton(onClick = { playlistMenu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.more)) }
                     DropdownMenu(expanded = playlistMenu, onDismissRequest = { playlistMenu = false }) {
+                        if (downloadable.isNotEmpty()) DropdownMenuItem(
+                            text = { Text(pluralStringResource(R.plurals.download_n_missing, downloadable.size, downloadable.size)) },
+                            onClick = {
+                                playlistMenu = false
+                                withNotification {
+                                    scope.launch {
+                                        downloadable.forEach { row -> row.downloadSource()?.let { downloadEntry(row, it) } }
+                                        DownloadWorker.enqueue(context)
+                                        val message = if (downloadable.size == 1) resources.getString(R.string.download_queued) else resources.getString(R.string.album_download_queued, downloadable.size)
+                                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            },
+                        )
                         DropdownMenuItem(text = { Text(stringResource(R.string.find_missing_covers)) }, onClick = {
                             playlistMenu = false
                             notificationGate {
@@ -363,12 +403,12 @@ fun PlaylistScreen(
                                                 })
                                                 DropdownMenuItem(text = { Text(stringResource(R.string.remove_from_playlist)) }, onClick = {
                                                     entryMenu = false
-                                                    scope.launch { library.removeEntries(playlistId, listOf(row.entry.id)) }
+                                                    removeEntry(row)
                                                 })
                                             }
                                         }
                                     } else {
-                                        IconButton(onClick = { scope.launch { library.removeEntries(playlistId, listOf(row.entry.id)) } }) {
+                                        IconButton(onClick = { removeEntry(row) }) {
                                             Icon(Icons.Default.Close, stringResource(R.string.remove_from_playlist))
                                         }
                                     }

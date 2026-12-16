@@ -229,4 +229,10 @@
     <string name="paste">Pegar</string>
     <string name="shared_link_unsupported">Ahoy puede importar enlaces de Spotify y YouTube. Lo compartido no tenía ninguno.</string>
     <string name="n_of_m_in_library">%1$d de %2$d en la biblioteca</string>
+    <plurals name="download_n_missing">
+        <item quantity="one">Descargar %d canción que falta</item>
+        <item quantity="many">Descargar %d canciones que faltan</item>
+        <item quantity="other">Descargar %d canciones que faltan</item>
+    </plurals>
+    <string name="removed_from_playlist">Se quitó %1$s</string>
 </resources>

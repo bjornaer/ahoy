@@ -230,4 +230,9 @@
     <string name="paste">Paste</string>
     <string name="shared_link_unsupported">Ahoy can import Spotify and YouTube links. This share had neither.</string>
     <string name="n_of_m_in_library">%1$d of %2$d in library</string>
+    <plurals name="download_n_missing">
+        <item quantity="one">Download %d missing song</item>
+        <item quantity="other">Download %d missing songs</item>
+    </plurals>
+    <string name="removed_from_playlist">Removed %1$s</string>
 </resources>
