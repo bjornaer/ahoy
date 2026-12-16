@@ -60,7 +60,6 @@
     <string name="theme">Theme</string>
     <string name="theme_system">System</string>
     <string name="import_from_computer">Import from computer</string>
-    <string name="find_duplicates">Find duplicates</string>
     <string name="duplicates">Duplicates</string>
     <string name="windows" translatable="false">Windows</string>
     <string name="mac" translatable="false">Mac</string>
@@ -86,4 +85,12 @@
     <string name="decide_later">Decide later</string>
     <string name="in_no_playlist">In no playlist</string>
     <string name="play">Play</string>
+    <string name="import_ellipsis">Import…</string>
+    <string name="from_computer">From computer</string>
+    <string name="review">Review</string>
+    <plurals name="n_duplicates">
+        <item quantity="one">%d possible duplicate</item>
+        <item quantity="many">%d possible duplicates</item>
+        <item quantity="other">%d possible duplicates</item>
+    </plurals>
 </resources>

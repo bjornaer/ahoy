@@ -79,7 +79,7 @@ fun DuplicatesScreen(library: Library, play: (List<String>, Int) -> Unit, back: 
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { act { library.keepBoth(pair.a.id, pair.b.id) } }, Modifier.weight(1f)) { Text(stringResource(R.string.keep_both)) }
-                        TextButton(onClick = { later++ }, Modifier.weight(1f), colors = onGradientButtonColors()) { Text(stringResource(R.string.decide_later)) }
+                        OutlinedButton(onClick = { later++ }, Modifier.weight(1f), colors = onGradientButtonColors()) { Text(stringResource(R.string.decide_later)) }
                     }
                 }
             }

@@ -61,7 +61,6 @@
     <string name="theme">Tema</string>
     <string name="theme_system">Sistema</string>
     <string name="import_from_computer">Importar desde el ordenador</string>
-    <string name="find_duplicates">Buscar duplicados</string>
     <string name="duplicates">Duplicados</string>
     <string name="usb_unknown">Conecta el cable. Si aquí no cambia nada, sigue con los pasos de abajo.</string>
     <string name="usb_plug_in">Conecta el teléfono al ordenador.</string>
@@ -84,4 +83,12 @@
     <string name="decide_later">Decidir más tarde</string>
     <string name="in_no_playlist">En ninguna lista</string>
     <string name="play">Reproducir</string>
+    <string name="import_ellipsis">Importar…</string>
+    <string name="from_computer">Desde el ordenador</string>
+    <string name="review">Revisar</string>
+    <plurals name="n_duplicates">
+        <item quantity="one">%d posible duplicado</item>
+        <item quantity="many">%d posibles duplicados</item>
+        <item quantity="other">%d posibles duplicados</item>
+    </plurals>
 </resources>

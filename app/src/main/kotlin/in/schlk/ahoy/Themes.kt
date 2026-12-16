@@ -94,8 +94,8 @@ val LocalGradient = staticCompositionLocalOf { Brush.verticalGradient(listOf(Col
 /** Lists and top bars sit on the gradient, so they stay transparent. */
 @Composable fun rowColors() = ListItemDefaults.colors(containerColor = Color.Transparent)
 
-/** Text buttons on the gradient: the spec keeps accent off small text there. Dialog buttons keep the accent. */
-@Composable fun onGradientButtonColors() = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onBackground)
+/** Outlined buttons on the gradient: the spec keeps accent off small text there. Dialog buttons keep the accent. */
+@Composable fun onGradientButtonColors() = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onBackground)
 
 @Composable fun barColors() = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent)
 

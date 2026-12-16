@@ -76,7 +76,7 @@ class MainActivity : ComponentActivity() {
                         var beforeNowPlaying by rememberSaveable { mutableStateOf(Screen.SONGS) }
                         BackHandler(enabled = screen != Screen.SONGS) {
                             screen = when (screen) {
-                                Screen.TRASH, Screen.IMPORT, Screen.DUPLICATES -> Screen.SETTINGS
+                                Screen.TRASH -> Screen.SETTINGS
                                 Screen.PLAYLIST -> Screen.PLAYLISTS
                                 Screen.NOW_PLAYING -> beforeNowPlaying
                                 else -> Screen.SONGS
@@ -93,13 +93,13 @@ class MainActivity : ComponentActivity() {
                                 // Screens draw their own Scaffold; the navigation bar below takes the system nav inset.
                                 Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets.navigationBars)) {
                                     when (screen) {
-                                        Screen.SETTINGS -> SettingsScreen(library, themeId, onTheme = { themeId = it; ThemeSetting.save(this@MainActivity, it) }, back = { screen = Screen.SONGS }, openTrash = { screen = Screen.TRASH }, openImport = { screen = Screen.IMPORT }, openDuplicates = { screen = Screen.DUPLICATES })
-                                        Screen.IMPORT -> ImportScreen(library, back = { screen = Screen.SETTINGS }, done = { screen = Screen.DUPLICATES })
-                                        Screen.DUPLICATES -> DuplicatesScreen(library, play, back = { screen = Screen.SETTINGS })
+                                        Screen.SETTINGS -> SettingsScreen(library, themeId, onTheme = { themeId = it; ThemeSetting.save(this@MainActivity, it) }, back = { screen = Screen.SONGS }, openTrash = { screen = Screen.TRASH })
+                                        Screen.IMPORT -> ImportScreen(library, back = { screen = Screen.SONGS }, done = { screen = Screen.DUPLICATES })
+                                        Screen.DUPLICATES -> DuplicatesScreen(library, play, back = { screen = Screen.SONGS })
                                         Screen.TRASH -> TrashScreen(library, back = { screen = Screen.SETTINGS })
                                         Screen.PLAYLISTS -> PlaylistsScreen(library, open = { playlistId = it; screen = Screen.PLAYLIST })
                                         Screen.PLAYLIST -> PlaylistScreen(library, playlistId.orEmpty(), play, back = { screen = Screen.PLAYLISTS })
-                                        else -> SongsScreen(library, play, openSettings = { screen = Screen.SETTINGS })
+                                        else -> SongsScreen(library, play, openSettings = { screen = Screen.SETTINGS }, openImport = { screen = Screen.IMPORT }, openDuplicates = { screen = Screen.DUPLICATES })
                                     }
                                 }
                                 if (player != null && rememberPlayerSnapshot(player).hasQueue) {

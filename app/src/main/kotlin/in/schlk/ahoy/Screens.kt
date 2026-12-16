@@ -33,6 +33,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -51,6 +52,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.produceState
+import androidx.compose.material3.Card
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalResources
@@ -86,11 +93,14 @@ fun formatDuration(ms: Long): String = (ms / 1000).let { "%d:%02d".format(it / 6
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-fun SongsScreen(library: Library, play: (ids: List<String>, index: Int) -> Unit, openSettings: () -> Unit) {
+fun SongsScreen(library: Library, play: (ids: List<String>, index: Int) -> Unit, openSettings: () -> Unit, openImport: () -> Unit, openDuplicates: () -> Unit) {
     val songs by library.songs.collectAsStateWithLifecycle(emptyList())
     var query by rememberSaveable { mutableStateOf("") }
     var sort by rememberSaveable { mutableStateOf(SortBy.TITLE) }
     var sortMenu by remember { mutableStateOf(false) }
+    var importMenu by remember { mutableStateOf(false) }
+    // Recounted whenever the library changes; the banner only shows when there is something to review.
+    val duplicateCount by produceState(0, songs) { value = library.duplicates().size }
     var refreshing by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<Song?>(null) }
     var adding by remember { mutableStateOf<List<String>?>(null) }
@@ -148,8 +158,20 @@ fun SongsScreen(library: Library, play: (ids: List<String>, index: Int) -> Unit,
                     colors = barColors(),
                     title = { Text(stringResource(R.string.songs)) },
                     actions = {
+                        // Import sources live in this menu; step 7 adds streaming services and free music here.
                         Box {
-                            TextButton(onClick = { sortMenu = true }, colors = onGradientButtonColors()) { Text(stringResource(sort.label)) }
+                            OutlinedButton(onClick = { importMenu = true }, colors = onGradientButtonColors()) {
+                                Icon(painterResource(R.drawable.ic_download), null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(stringResource(R.string.import_ellipsis))
+                            }
+                            DropdownMenu(expanded = importMenu, onDismissRequest = { importMenu = false }) {
+                                DropdownMenuItem(text = { Text(stringResource(R.string.from_computer)) }, onClick = { importMenu = false; openImport() })
+                            }
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Box {
+                            OutlinedButton(onClick = { sortMenu = true }, colors = onGradientButtonColors()) { Text(stringResource(sort.label)) }
                             DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
                                 SortBy.entries.forEach {
                                     DropdownMenuItem(text = { Text(stringResource(it.label)) }, onClick = { sort = it; sortMenu = false })
@@ -171,6 +193,14 @@ fun SongsScreen(library: Library, play: (ids: List<String>, index: Int) -> Unit,
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             )
+            if (duplicateCount > 0) {
+                Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(pluralStringResource(R.plurals.n_duplicates, duplicateCount, duplicateCount), Modifier.weight(1f))
+                        TextButton(onClick = openDuplicates) { Text(stringResource(R.string.review)) }
+                    }
+                }
+            }
             PullToRefreshBox(
                 isRefreshing = refreshing,
                 onRefresh = { scope.launch { refreshing = true; library.refresh(); refreshing = false } },
@@ -297,7 +327,7 @@ private fun RenameDialog(library: Library, song: Song, onDone: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(library: Library, themeId: String, onTheme: (String) -> Unit, back: () -> Unit, openTrash: () -> Unit, openImport: () -> Unit, openDuplicates: () -> Unit) {
+fun SettingsScreen(library: Library, themeId: String, onTheme: (String) -> Unit, back: () -> Unit, openTrash: () -> Unit) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var scanning by remember { mutableStateOf(false) }
@@ -311,13 +341,11 @@ fun SettingsScreen(library: Library, themeId: String, onTheme: (String) -> Unit,
         Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.theme), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 12.dp))
             ThemePicker(themeId, onTheme)
-            TextButton(colors = onGradientButtonColors(), enabled = !scanning, onClick = { scope.launch { scanning = true; library.refresh(); scanning = false } }) {
+            OutlinedButton(colors = onGradientButtonColors(), enabled = !scanning, onClick = { scope.launch { scanning = true; library.refresh(); scanning = false } }) {
                 Text(stringResource(R.string.rescan))
             }
-            TextButton(onClick = openImport, colors = onGradientButtonColors()) { Text(stringResource(R.string.import_from_computer)) }
-            TextButton(onClick = openDuplicates, colors = onGradientButtonColors()) { Text(stringResource(R.string.find_duplicates)) }
-            TextButton(onClick = openTrash, colors = onGradientButtonColors()) { Text(stringResource(R.string.trash)) }
-            TextButton(colors = onGradientButtonColors(), onClick = {
+            OutlinedButton(onClick = openTrash, colors = onGradientButtonColors()) { Text(stringResource(R.string.trash)) }
+            OutlinedButton(colors = onGradientButtonColors(), onClick = {
                 scope.launch {
                     library.rebuildPlaylistFiles()
                     Toast.makeText(context, R.string.rebuilt_playlists, Toast.LENGTH_SHORT).show()
@@ -348,7 +376,7 @@ fun TrashScreen(library: Library, back: () -> Unit) {
                     headlineContent = { Text(song.title, maxLines = 1) },
                     supportingContent = { Text(song.trashedName ?: song.fileName, maxLines = 1) },
                     trailingContent = {
-                        TextButton(onClick = { scope.launch { runCatching { library.restore(song.id) } } }, colors = onGradientButtonColors()) { Text(stringResource(R.string.restore)) }
+                        OutlinedButton(onClick = { scope.launch { runCatching { library.restore(song.id) } } }, colors = onGradientButtonColors()) { Text(stringResource(R.string.restore)) }
                     },
                 )
             }
