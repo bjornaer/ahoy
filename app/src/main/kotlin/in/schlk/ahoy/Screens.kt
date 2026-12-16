@@ -72,6 +72,8 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.schlk.ahoy.importer.streaming.SecretStore
@@ -182,25 +184,14 @@ fun SongsScreen(
                     title = { Text(stringResource(R.string.songs)) },
                     actions = {
                         Box {
-                            OutlinedButton(onClick = { importMenu = true }, colors = onGradientButtonColors()) {
-                                Icon(painterResource(R.drawable.ic_download), null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(stringResource(R.string.import_ellipsis))
-                            }
-                            DropdownMenu(expanded = importMenu, onDismissRequest = { importMenu = false }) {
-                                DropdownMenuItem(text = { Text(stringResource(R.string.from_computer)) }, onClick = { importMenu = false; openImport() })
-                                DropdownMenuItem(text = { Text(stringResource(R.string.playlist_from_file)) }, onClick = { importMenu = false; openStreaming(ImportService.FILE) })
-                                DropdownMenuItem(text = { Text(stringResource(R.string.spotify)) }, onClick = { importMenu = false; openStreaming(ImportService.SPOTIFY) })
-                                DropdownMenuItem(text = { Text(stringResource(R.string.youtube)) }, onClick = { importMenu = false; openStreaming(ImportService.YOUTUBE) })
-                                DropdownMenuItem(text = { Text(stringResource(R.string.free_music)) }, onClick = { importMenu = false; openFreeMusic() })
-                            }
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Box {
-                            OutlinedButton(onClick = { sortMenu = true }, colors = onGradientButtonColors()) { Text(stringResource(sort.label)) }
+                            IconButton(onClick = { sortMenu = true }) { Icon(painterResource(R.drawable.ic_sort), stringResource(R.string.sort_by, stringResource(sort.label))) }
                             DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
                                 SortBy.entries.forEach {
-                                    DropdownMenuItem(text = { Text(stringResource(it.label)) }, onClick = { sort = it; sortMenu = false })
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(it.label)) },
+                                        trailingIcon = if (it == sort) ({ Icon(Icons.Default.Check, null) }) else null,
+                                        onClick = { sort = it; sortMenu = false },
+                                    )
                                 }
                             }
                         }
@@ -210,6 +201,23 @@ fun SongsScreen(
             }
         },
         snackbarHost = { SnackbarHost(snackbar) },
+        floatingActionButton = {
+            // Hidden while selecting: the selection bar has its own actions, and the button would cover rows.
+            if (selected.isEmpty()) Box {
+                ExtendedFloatingActionButton(
+                    onClick = { importMenu = true },
+                    icon = { Icon(Icons.Default.Add, null) },
+                    text = { Text(stringResource(R.string.import_ellipsis)) },
+                )
+                DropdownMenu(expanded = importMenu, onDismissRequest = { importMenu = false }) {
+                    DropdownMenuItem(text = { Text(stringResource(R.string.from_computer)) }, onClick = { importMenu = false; openImport() })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.playlist_from_file)) }, onClick = { importMenu = false; openStreaming(ImportService.FILE) })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.spotify)) }, onClick = { importMenu = false; openStreaming(ImportService.SPOTIFY) })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.youtube)) }, onClick = { importMenu = false; openStreaming(ImportService.YOUTUBE) })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.free_music)) }, onClick = { importMenu = false; openFreeMusic() })
+                }
+            }
+        },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             OutlinedTextField(
@@ -232,7 +240,8 @@ fun SongsScreen(
                 onRefresh = { scope.launch { refreshing = true; library.refresh(); refreshing = false } },
                 modifier = Modifier.fillMaxSize(),
             ) {
-                LazyColumn(Modifier.fillMaxSize()) {
+                // Bottom padding keeps the last row clear of the Import button.
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
                     if (songs.isEmpty()) item { Text(stringResource(R.string.empty_library), Modifier.padding(24.dp)) }
                     itemsIndexed(shown, key = { _, song -> song.id }) { index, song ->
                         val isSelected = song.id in selected

@@ -235,4 +235,5 @@
         <item quantity="other">Descargar %d canciones que faltan</item>
     </plurals>
     <string name="removed_from_playlist">Se quitó %1$s</string>
+    <string name="sort_by">Ordenar: %1$s</string>
 </resources>
