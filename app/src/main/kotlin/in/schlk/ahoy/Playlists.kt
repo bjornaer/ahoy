@@ -243,7 +243,7 @@ fun PlaylistScreen(
         scope.launch {
             val failed = downloadJobs.lastOrNull { it.entryId == row.entry.id && it.state == "failed" }
             if (failed != null) {
-                retryDownload(context, library, failed)
+                retryDownloads(context, library, listOf(failed))
             } else {
                 val entry = row.entry
                 val wanted = WantedTrack(
@@ -303,7 +303,7 @@ fun PlaylistScreen(
                                     val artist = (song?.artist ?: row.entry.wantedArtist).orEmpty().ifEmpty { stringResource(R.string.unknown_artist) }
                                     Text(when {
                                         jobActive -> stringResource(R.string.downloading)
-                                        jobError != null -> jobError
+                                        jobError != null -> readableDownloadError(jobError)
                                         missing -> "${stringResource(R.string.missing)} · $artist"
                                         else -> "$artist · ${formatDuration(song!!.durationMs)}"
                                     }, maxLines = 1)

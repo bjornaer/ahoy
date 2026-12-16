@@ -12,6 +12,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
+/** Matching YouTube results tried per Spotify track before giving up. */
+private const val MAX_CANDIDATES = 3
+
 /** Spotify metadata only: find a confident YouTube match and reuse its M4A downloader. */
 class SpotifyAudioAcquirer(
     private val searchProvider: YouTubePlaylistProvider,
@@ -31,12 +34,23 @@ class SpotifyAudioAcquirer(
             val match = matchTrack(wanted, songs)
             val first = candidates.first()
             Log.e("SpotifyMatch", "status=${match.status}, titleScore=${jaroWinkler(normalise(track.title).text, normalise(first.title).text)}, artistScore=${jaroWinkler(normalise(track.artists.joinToString(", ")).text, normalise(cleanYouTubeChannel(first.artists.joinToString(", "))).text)}, wantMs=${track.durationMs}, candidateMs=${first.durationMs}")
-            val matchedSong = match.song
-            if (match.status == Match.Status.MISSING || matchedSong == null) {
-                return@withContext Acquired.Unavailable("No close YouTube match for this Spotify track")
+            // If the best match can't be downloaded, the next one that still matches gets a turn.
+            var remaining = songs
+            var next = match
+            var failure: Acquired.Unavailable? = null
+            repeat(MAX_CANDIDATES) {
+                val song = next.song
+                if (next.status == Match.Status.MISSING || song == null) {
+                    return@withContext failure ?: Acquired.Unavailable("No close YouTube match for this Spotify track")
+                }
+                when (val result = downloader.acquire(candidates.first { it.remoteId == song.id }, incomingDir)) {
+                    is Acquired.Saved -> return@withContext result
+                    is Acquired.Unavailable -> failure = result
+                }
+                remaining = remaining.filter { it.id != song.id }
+                next = matchTrack(wanted, remaining)
             }
-            val selected = candidates.first { it.remoteId == matchedSong.id }
-            downloader.acquire(selected, incomingDir)
+            failure ?: Acquired.Unavailable("No close YouTube match for this Spotify track")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

@@ -23,6 +23,11 @@ data class DownloadRequest(
     val checksum: Checksum? = null,
     /** Provider-required headers, repeated on every allowlisted redirect hop. */
     val headers: Map<String, String> = emptyMap(),
+    /**
+     * Fetch in closed byte ranges of this size. YouTube's servers stall or refuse
+     * open-ended requests but serve bounded ranges, which is also what yt-dlp does.
+     */
+    val chunkSize: Long? = null,
 )
 
 /** A refusal or a server answer. Other IOExceptions are network trouble and always retryable. */
@@ -44,6 +49,12 @@ internal suspend fun download(
     onProgress: (Long, Long?) -> Unit,
     requireHttps: Boolean,
 ): File = withContext(Dispatchers.IO) {
+    val chunk = request.chunkSize
+    if (chunk != null) {
+        downloadInChunks(request, part, chunk, onProgress, requireHttps)
+        request.checksum?.let { verify(part, it) }
+        return@withContext part
+    }
     val offset = part.length()
     val conn = connect(request, offset, requireHttps)
     try {
@@ -80,7 +91,51 @@ internal suspend fun download(
     part
 }
 
-private fun connect(request: DownloadRequest, offset: Long, requireHttps: Boolean): HttpURLConnection {
+private suspend fun downloadInChunks(request: DownloadRequest, part: File, chunk: Long, onProgress: (Long, Long?) -> Unit, requireHttps: Boolean) {
+    var size: Long? = null
+    while (true) {
+        val offset = part.length()
+        if (size != null && offset >= size) return
+        val conn = connect(request, offset, requireHttps, rangeEnd = offset + chunk - 1)
+        try {
+            when (val code = conn.responseCode) {
+                HttpURLConnection.HTTP_PARTIAL -> {
+                    // "bytes <from>-<to>/<size>"
+                    val range = conn.getHeaderField("Content-Range").orEmpty()
+                    val bounds = Regex("""bytes (\d+)-(\d+)/(\d+)""").find(range)?.groupValues
+                    if (bounds == null || bounds[1].toLong() != offset) {
+                        part.delete()
+                        throw DownloadException(DownloadException.Reason.HTTP_ERROR, "asked from $offset, got '$range'", retryable = true)
+                    }
+                    size = bounds[3].toLong()
+                    copy(conn, part, offset, size, onProgress, end = bounds[2].toLong() + 1)
+                }
+                HttpURLConnection.HTTP_OK -> {
+                    // Server ignored Range and sent everything: take it whole.
+                    part.delete()
+                    copy(conn, part, 0, conn.contentLengthLong.takeIf { it >= 0 }, onProgress)
+                    return
+                }
+                416 -> {
+                    val total = conn.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull()
+                    if (total != offset) {
+                        part.delete()
+                        throw DownloadException(DownloadException.Reason.HTTP_ERROR, "part is $offset bytes, server has $total", retryable = true)
+                    }
+                    return
+                }
+                else -> throw DownloadException(
+                    DownloadException.Reason.HTTP_ERROR, "HTTP $code from ${conn.url.host}",
+                    retryable = code >= 500 || code == 429 || code == 408,
+                )
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }
+}
+
+private fun connect(request: DownloadRequest, offset: Long, requireHttps: Boolean, rangeEnd: Long? = null): HttpURLConnection {
     var url = URL(request.url)
     repeat(MAX_REDIRECTS + 1) {
         if (requireHttps && url.protocol != "https") throw DownloadException(DownloadException.Reason.NOT_HTTPS, url.toString())
@@ -90,7 +145,8 @@ private fun connect(request: DownloadRequest, offset: Long, requireHttps: Boolea
             connectTimeout = 15_000
             readTimeout = 30_000
             request.headers.forEach { (name, value) -> setRequestProperty(name, value) }
-            if (offset > 0) setRequestProperty("Range", "bytes=$offset-")
+            if (rangeEnd != null) setRequestProperty("Range", "bytes=$offset-$rangeEnd")
+            else if (offset > 0) setRequestProperty("Range", "bytes=$offset-")
         }
         if (conn.responseCode !in 301..308 || conn.responseCode == 304) return conn
         val location = conn.getHeaderField("Location")
@@ -105,7 +161,8 @@ internal fun hostAllowed(host: String, allowed: Set<String>): Boolean {
     return allowed.any { a -> if (a.startsWith(".")) h.endsWith(a) else h == a }
 }
 
-private suspend fun copy(conn: HttpURLConnection, part: File, offset: Long, total: Long?, onProgress: (Long, Long?) -> Unit) {
+/** [total] is the whole file for progress; [end] is where this response must stop. */
+private suspend fun copy(conn: HttpURLConnection, part: File, offset: Long, total: Long?, onProgress: (Long, Long?) -> Unit, end: Long? = total) {
     var done = offset
     conn.inputStream.use { input ->
         FileOutputStream(part, offset > 0).use { out ->
@@ -121,7 +178,7 @@ private suspend fun copy(conn: HttpURLConnection, part: File, offset: Long, tota
         }
     }
     // A dropped connection can look like a clean end of stream; the length tells the truth.
-    if (total != null && done < total) throw IOException("connection closed at $done of $total bytes")
+    if (end != null && done < end) throw IOException("connection closed at $done of $end bytes")
 }
 
 private fun verify(file: File, expected: Checksum) {

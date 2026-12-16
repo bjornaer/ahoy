@@ -33,6 +33,19 @@ class DownloadTest {
                 ex.responseBody.use { it.write(body, from, body.size - from) }
             }
         }
+        // Like YouTube: only closed ranges of at most 100 kB are served.
+        createContext("/chunked") { ex ->
+            val range = Regex("""bytes=(\d+)-(\d+)""").find(ex.requestHeaders.getFirst("Range").orEmpty())?.groupValues
+            val from = range?.get(1)?.toInt()
+            val to = range?.get(2)?.toInt()?.coerceAtMost(body.size - 1)
+            if (from == null || to == null || to - from + 1 > 100_000) {
+                ex.sendResponseHeaders(403, -1); ex.close()
+            } else {
+                ex.responseHeaders.add("Content-Range", "bytes $from-$to/${body.size}")
+                ex.sendResponseHeaders(206, (to - from + 1).toLong())
+                ex.responseBody.use { it.write(body, from, to - from + 1) }
+            }
+        }
         createContext("/hop") { ex ->
             ex.responseHeaders.add("Location", "http://evil.example/song")
             ex.sendResponseHeaders(302, -1); ex.close()
@@ -96,5 +109,22 @@ class DownloadTest {
         assertTrue(hostAllowed("ia800300.us.archive.org", setOf(".us.archive.org")))
         assertFalse(hostAllowed("evilus.archive.org", setOf(".us.archive.org")))
         assertFalse(hostAllowed("archive.org.evil.com", setOf("archive.org")))
+    }
+
+    @Test fun chunkedDownloadAssemblesClosedRanges() {
+        part.delete()
+        val seen = mutableListOf<Long>()
+        runBlocking {
+            download(DownloadRequest("$base/chunked", setOf("127.0.0.1"), Checksum("MD5", md5), chunkSize = 100_000), part, { done, _ -> seen += done }, requireHttps = false)
+        }
+        assertArrayEquals(body, part.readBytes())
+        assertEquals(body.size.toLong(), seen.last())
+    }
+
+    @Test fun unchunkedRequestIsRefusedByChunkOnlyServer() {
+        part.delete()
+        try { get("/chunked"); fail() } catch (e: DownloadException) {
+            assertEquals(DownloadException.Reason.HTTP_ERROR, e.reason)
+        }
     }
 }

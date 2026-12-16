@@ -44,6 +44,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,16 +66,20 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.schlk.ahoy.importer.streaming.SecretStore
+import `in`.schlk.ahoy.importer.streaming.YouTubeEngine
 import `in`.schlk.ahoy.library.Library
 import `in`.schlk.ahoy.library.LibraryException
 import `in`.schlk.ahoy.library.Song
 import `in`.schlk.ahoy.library.SongState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class SortBy(val label: Int, val order: Comparator<Song>) {
     TITLE(R.string.sort_title, compareBy(String.CASE_INSENSITIVE_ORDER) { it.title }),
@@ -358,6 +363,12 @@ fun SettingsScreen(library: Library, themeId: String, onTheme: (String) -> Unit,
     val metadataSecrets = remember { SecretStore(context, "metadata_credentials") }
     var audioDbKey by remember { mutableStateOf(metadataSecrets.get("audiodb_api_key").orEmpty()) }
     var lastFmKey by remember { mutableStateOf(metadataSecrets.get("lastfm_api_key").orEmpty()) }
+    // Asking yt-dlp starts Python for a second or two, so the version fills in after the screen shows.
+    var engineVersion by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        engineVersion = withContext(Dispatchers.IO) { runCatching { YouTubeEngine.version(context) }.getOrDefault("?") }
+    }
+    var updatingEngine by remember { mutableStateOf(false) }
     Scaffold(containerColor = Color.Transparent, topBar = {
         TopAppBar(
             colors = barColors(),
@@ -378,17 +389,24 @@ fun SettingsScreen(library: Library, themeId: String, onTheme: (String) -> Unit,
                     Toast.makeText(context, R.string.rebuilt_playlists, Toast.LENGTH_SHORT).show()
                 }
             }) { Text(stringResource(R.string.rebuild_playlists)) }
+            Text(
+                stringResource(R.string.youtube_engine_version, engineVersion ?: stringResource(R.string.checking)),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(horizontal = 12.dp),
+            )
+            OutlinedButton(colors = onGradientButtonColors(), enabled = !updatingEngine, onClick = {
+                scope.launch {
+                    updatingEngine = true
+                    val (installed, message) = updateYouTubeEngine(context)
+                    if (installed != null) engineVersion = installed
+                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                    updatingEngine = false
+                }
+            }) { Text(stringResource(if (updatingEngine) R.string.updating else R.string.update_youtube_engine)) }
             OutlinedButton(onClick = { uriHandler.openUri("https://devportal.jamendo.com/") }, colors = onGradientButtonColors()) {
                 Text(stringResource(R.string.get_jamendo_client_id))
             }
-            OutlinedTextField(
-                value = jamendoClientId,
-                onValueChange = { jamendoClientId = it },
-                label = { Text(stringResource(R.string.jamendo_client_id)) },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                modifier = Modifier.fillMaxWidth(),
-            )
+            SecretField(jamendoClientId, onChange = { jamendoClientId = it }, label = R.string.jamendo_client_id)
             OutlinedButton(onClick = {
                 if (jamendoClientId.isBlank()) secrets.clear("client_id") else secrets.put("client_id", jamendoClientId.trim())
                 Toast.makeText(context, R.string.credentials_saved, Toast.LENGTH_SHORT).show()
@@ -404,25 +422,11 @@ fun SettingsScreen(library: Library, themeId: String, onTheme: (String) -> Unit,
             OutlinedButton(onClick = { uriHandler.openUri("https://www.theaudiodb.com/api.php") }, colors = onGradientButtonColors()) {
                 Text(stringResource(R.string.get_audiodb_key))
             }
-            OutlinedTextField(
-                value = audioDbKey,
-                onValueChange = { audioDbKey = it },
-                label = { Text(stringResource(R.string.audiodb_api_key)) },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                modifier = Modifier.fillMaxWidth(),
-            )
+            SecretField(audioDbKey, onChange = { audioDbKey = it }, label = R.string.audiodb_api_key)
             OutlinedButton(onClick = { uriHandler.openUri("https://www.last.fm/api/account/create") }, colors = onGradientButtonColors()) {
                 Text(stringResource(R.string.get_lastfm_key))
             }
-            OutlinedTextField(
-                value = lastFmKey,
-                onValueChange = { lastFmKey = it },
-                label = { Text(stringResource(R.string.lastfm_api_key)) },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                modifier = Modifier.fillMaxWidth(),
-            )
+            SecretField(lastFmKey, onChange = { lastFmKey = it }, label = R.string.lastfm_api_key)
             OutlinedButton(onClick = {
                 if (audioDbKey.isBlank()) metadataSecrets.clear("audiodb_api_key") else metadataSecrets.put("audiodb_api_key", audioDbKey.trim())
                 if (lastFmKey.isBlank()) metadataSecrets.clear("lastfm_api_key") else metadataSecrets.put("lastfm_api_key", lastFmKey.trim())
@@ -441,6 +445,28 @@ fun SettingsScreen(library: Library, themeId: String, onTheme: (String) -> Unit,
             showNotices = false
         })
     }
+}
+
+/** A key or client ID: hidden by default, with an eye button to check what was pasted. */
+@Composable
+private fun SecretField(value: String, onChange: (String) -> Unit, label: Int) {
+    var visible by rememberSaveable { mutableStateOf(false) }
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text(stringResource(label)) },
+        singleLine = true,
+        visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+        trailingIcon = {
+            IconButton(onClick = { visible = !visible }) {
+                Icon(
+                    painterResource(if (visible) R.drawable.ic_visibility_off else R.drawable.ic_visibility),
+                    stringResource(if (visible) R.string.hide_key else R.string.show_key),
+                )
+            }
+        },
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

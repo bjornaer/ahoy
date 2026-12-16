@@ -172,4 +172,25 @@
     <string name="notification_preparing">Preparando descargas</string>
     <string name="notification_active">Descargando: %1$d</string>
     <string name="notification_progress">Descargando: %1$d · %2$d de %3$d MB</string>
+    <string name="youtube_engine_version">Motor de YouTube (yt-dlp): %1$s</string>
+    <string name="update_youtube_engine">Actualizar motor de YouTube</string>
+    <string name="updating">Actualizando…</string>
+    <string name="youtube_engine_updated">Motor de YouTube actualizado: %1$s → %2$s</string>
+    <string name="youtube_engine_current">El motor de YouTube está al día (%1$s)</string>
+    <string name="youtube_engine_update_failed">No se pudo actualizar el motor de YouTube: %1$s</string>
+    <string name="update_and_retry">Actualizar motor y reintentar</string>
+    <string name="retry_all">Reintentar todas</string>
+    <string name="error_youtube_refused">YouTube rechazó la descarga</string>
+    <string name="error_no_network">Sin conexión de red</string>
+    <string name="select_all">Todas</string>
+    <string name="select_none">Ninguna</string>
+    <string name="n_of_m_selected">Seleccionadas: %1$d de %2$d</string>
+    <string name="use_this_match">Usar esta coincidencia</string>
+    <plurals name="youtube_refused_n">
+        <item quantity="one">YouTube rechazó %1$d descarga. Actualizar el motor de YouTube suele arreglarlo.</item>
+        <item quantity="many">YouTube rechazó %1$d descargas. Actualizar el motor de YouTube suele arreglarlo.</item>
+        <item quantity="other">YouTube rechazó %1$d descargas. Actualizar el motor de YouTube suele arreglarlo.</item>
+    </plurals>
+    <string name="show_key">Mostrar clave</string>
+    <string name="hide_key">Ocultar clave</string>
 </resources>

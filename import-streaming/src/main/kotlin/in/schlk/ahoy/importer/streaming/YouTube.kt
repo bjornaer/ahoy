@@ -8,23 +8,97 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import `in`.schlk.ahoy.downloader.Checksum
+import `in`.schlk.ahoy.downloader.DownloadRequest
+import `in`.schlk.ahoy.downloader.download
+import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
 import java.net.URI
+import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 
 internal data class ResolvedYouTubeAudio(val url: String, val headers: Map<String, String>)
 
-internal object YouTubeEngine {
+/** Result of [YouTubeEngine.update]: [updated] is false when [installed] was already the latest release. */
+data class EngineUpdate(val previous: String, val installed: String, val updated: Boolean)
+
+private val GITHUB_HOSTS = setOf("github.com", ".githubusercontent.com")
+private const val RELEASES = "https://github.com/yt-dlp/yt-dlp/releases"
+
+object YouTubeEngine {
     @Volatile private var initialized = false
 
     @Synchronized
-    fun init(context: Context) {
+    internal fun init(context: Context) {
         if (!initialized) {
             YoutubeDL.getInstance().init(context.applicationContext)
             initialized = true
         }
     }
 
-    fun read(context: Context, url: String, playlist: Boolean): JSONObject {
+    /** youtubedl-android copies its bundled yt-dlp here only when the file is missing, so a replacement stays. */
+    private fun ytDlpFile(context: Context) = File(context.noBackupFilesDir, "youtubedl-android/yt-dlp/yt-dlp")
+
+    /** The installed yt-dlp release, e.g. "2026.12.12". Starts Python, so call it off the main thread. */
+    fun version(context: Context): String {
+        init(context)
+        return YoutubeDL.getInstance().execute(YoutubeDLRequest(emptyList<String>()).addOption("--version")).out.trim()
+    }
+
+    /** Drops yt-dlp's cached player code and signature data, the first remedy for sudden 403s. */
+    fun clearCache(context: Context) {
+        init(context)
+        runCatching { YoutubeDL.getInstance().execute(YoutubeDLRequest(emptyList<String>()).addOption("--rm-cache-dir")) }
+    }
+
+    /**
+     * Installs the latest stable yt-dlp from GitHub, only after its SHA-256 matches the release's
+     * published SHA2-256SUMS. Every request and redirect stays on GitHub's hosts.
+     */
+    suspend fun update(context: Context): EngineUpdate = withContext(Dispatchers.IO) {
+        val previous = version(context)
+        val latest = latestRelease()
+        if (latest == previous) return@withContext EngineUpdate(previous, latest, updated = false)
+        val target = ytDlpFile(context)
+        val sums = File(target.parentFile, "SHA2-256SUMS.part").apply { delete() }
+        val part = File(target.parentFile, "yt-dlp.part").apply { delete() }
+        try {
+            download(DownloadRequest("$RELEASES/download/$latest/SHA2-256SUMS", GITHUB_HOSTS), sums)
+            val sha256 = sums.readLines()
+                .map { it.trim().split(Regex("""\s+""")) }
+                .firstOrNull { it.size == 2 && it[1] == "yt-dlp" }?.get(0)
+                ?: throw IOException("The $latest release lists no checksum for yt-dlp")
+            download(DownloadRequest("$RELEASES/download/$latest/yt-dlp", GITHUB_HOSTS, Checksum("SHA-256", sha256)), part)
+            // Same directory, so the rename is atomic: a running yt-dlp keeps reading the old file.
+            if (!part.renameTo(target)) throw IOException("Could not replace yt-dlp")
+        } finally {
+            sums.delete()
+            part.delete()
+        }
+        clearCache(context)
+        EngineUpdate(previous, version(context), updated = true)
+    }
+
+    /** GitHub answers /releases/latest with a redirect to /releases/tag/<version>. */
+    private fun latestRelease(): String {
+        val conn = (URL("$RELEASES/latest").openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = false
+            connectTimeout = 15_000
+            readTimeout = 15_000
+        }
+        try {
+            val location = conn.getHeaderField("Location")
+            if (conn.responseCode !in 301..308 || location == null) throw IOException("GitHub did not say which yt-dlp release is latest (HTTP ${conn.responseCode})")
+            val tag = URL(URL("$RELEASES/latest"), location)
+            if (tag.host != "github.com") throw IOException("Unexpected release host ${tag.host}")
+            return tag.path.substringAfter("/releases/tag/", "").ifEmpty { throw IOException("Unexpected release link $location") }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    internal fun read(context: Context, url: String, playlist: Boolean): JSONObject {
         init(context)
         val request = YoutubeDLRequest(url)
             .addOption("--dump-single-json")
@@ -35,7 +109,7 @@ internal object YouTubeEngine {
         return JSONObject(YoutubeDL.getInstance().execute(request).out)
     }
 
-    fun resolve(context: Context, url: String): ResolvedYouTubeAudio {
+    internal fun resolve(context: Context, url: String): ResolvedYouTubeAudio {
         init(context)
         val request = YoutubeDLRequest(url)
             .addOption("--dump-single-json")

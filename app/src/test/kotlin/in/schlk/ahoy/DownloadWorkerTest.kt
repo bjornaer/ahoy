@@ -3,6 +3,11 @@ package `in`.schlk.ahoy
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import `in`.schlk.ahoy.downloader.DownloadException
+import `in`.schlk.ahoy.importer.free.AudioFormat
+import `in`.schlk.ahoy.importer.free.FreeFile
+import `in`.schlk.ahoy.importer.free.FreeMusicSource
+import `in`.schlk.ahoy.importer.free.FreeTrack
+import `in`.schlk.ahoy.importer.free.SourceId
 import `in`.schlk.ahoy.importer.streaming.Acquired
 import `in`.schlk.ahoy.importer.streaming.AudioAcquirer
 import `in`.schlk.ahoy.importer.streaming.ProviderId
@@ -122,5 +127,47 @@ class DownloadWorkerTest {
         })
         assertEquals(DownloadOutcome.SUCCESS, outcome)
         assertEquals("done", library.downloadJob("job")!!.state)
+    }
+
+    private class FakeSource(override val id: SourceId, private val tracks: List<FreeTrack>) : FreeMusicSource {
+        override suspend fun search(query: String, page: Int) = tracks
+        override suspend fun files(track: FreeTrack) = track.files
+    }
+
+    private fun freeTrack(id: String, title: String, ms: Long, source: SourceId = SourceId.INTERNET_ARCHIVE) = FreeTrack(
+        remoteId = id, source = source, title = title, artist = "Billy Joel", album = null, durationMs = ms,
+        pageUrl = "https://archive.org/details/$id", licenceUrl = null, termsNote = null, downloadable = true,
+        files = listOf(FreeFile("https://archive.org/download/$id/song.mp3", AudioFormat.MP3, null, null, title = title, durationMs = ms)),
+    )
+
+    @Test fun freeFallbackTakesOnlyAStrictMatch() = runBlocking {
+        val wanted = job().copy(title = "Vienna", artist = "Billy Joel", durationMs = 214_000)
+        val live = FakeSource(SourceId.INTERNET_ARCHIVE, listOf(freeTrack("live", "Vienna (Live)", 214_000), freeTrack("long", "Vienna", 260_000)))
+        assertEquals(null, findFreeAlternative(listOf(live), wanted))
+        val exact = FakeSource(SourceId.INTERNET_ARCHIVE, listOf(freeTrack("studio", "Vienna", 215_500)))
+        assertEquals("studio", findFreeAlternative(listOf(live, exact), wanted)?.first?.remoteId)
+        assertEquals(null, findFreeAlternative(listOf(exact), wanted.copy(durationMs = null)))
+    }
+
+    @Test fun unavailableStreamingJobFinishesThroughTheFreeFallback() = runBlocking {
+        val streaming = job().copy(source = DownloadWorker.SOURCE_SPOTIFY, url = "", allowedHosts = "", format = "m4a", title = "Vienna", artist = "Billy Joel", durationMs = 214_000)
+        library.upsert(streaming)
+        val refused = object : AudioAcquirer {
+            override val id = ProviderId.SPOTIFY
+            override suspend fun acquire(track: RemoteTrack, incomingDir: File) = Acquired.Unavailable("HTTP_ERROR: HTTP 403 from rr1.googlevideo.com")
+        }
+        val archive = FakeSource(SourceId.INTERNET_ARCHIVE, listOf(freeTrack("studio", "Vienna", 214_000)))
+        var fetched: String? = null
+        val outcome = processDownloadJob(
+            library, streaming, acquirer = refused,
+            freeFallback = { j -> findFreeAlternative(listOf(archive), j)?.let { (t, f) -> j.switchedTo(t, f) } },
+            downloadFile = { request, file, _ -> fetched = request.url; file.writeBytes("ID3 valid audio".toByteArray()); file },
+        )
+        assertEquals(DownloadOutcome.SUCCESS, outcome)
+        assertEquals("https://archive.org/download/studio/song.mp3", fetched)
+        val done = library.downloadJob("job")!!
+        assertEquals("done", done.state)
+        assertEquals("internet_archive", done.source)
+        assertEquals("Vienna", done.title)
     }
 }

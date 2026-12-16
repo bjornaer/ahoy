@@ -28,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -39,6 +40,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
@@ -67,7 +70,8 @@ import java.io.File
 
 private enum class ImportStep { INPUT, PLAYLISTS, SUMMARY }
 
-private data class ImportTrack(val wanted: WantedTrack, val match: Match, val accepted: Boolean = false)
+/** [included]: the user wants this track in the import; [accepted]: an uncertain match is good enough to link. */
+private data class ImportTrack(val wanted: WantedTrack, val match: Match, val accepted: Boolean = false, val included: Boolean = true)
 private data class PlaylistDraft(
     val remote: RemotePlaylist,
     val name: String,
@@ -161,6 +165,12 @@ fun StreamingImportScreen(
      * Saves the playlists and queues a download for every track without a local song.
      * The queue owns the downloads from here, so leaving this screen does not stop them.
      */
+    fun updateTracks(draftIndex: Int, change: (index: Int, track: ImportTrack) -> ImportTrack) {
+        drafts = drafts.mapIndexed { i, draft ->
+            if (i != draftIndex) draft else draft.copy(tracks = draft.tracks.mapIndexed(change))
+        }
+    }
+
     suspend fun finishImport() {
         busy = true
         error = null
@@ -168,7 +178,8 @@ fun StreamingImportScreen(
             var firstPlaylist: String? = null
             var queued = 0
             for (draft in drafts) {
-                val tracks = draft.tracks.map { it.wanted to it.songId() }
+                val tracks = draft.tracks.filter { it.included }.map { it.wanted to it.songId() }
+                if (tracks.isEmpty()) continue
                 if (standalone) {
                     if (tracks[0].second == null) {
                         queueStreamingDownload(library, downloadSource!!, tracks[0].first, entryId = null)
@@ -327,20 +338,31 @@ fun StreamingImportScreen(
                                 val uncertain = draft.tracks.count { it.match.status == Match.Status.UNCERTAIN }
                                 val missing = draft.tracks.size - matched - uncertain
                                 Text(stringResource(R.string.import_match_counts, matched, uncertain, missing), style = MaterialTheme.typography.titleSmall)
+                                if (!standalone) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        val chosen = draft.tracks.count { it.included }
+                                        Text(stringResource(R.string.n_of_m_selected, chosen, draft.tracks.size), Modifier.weight(1f))
+                                        TextButton(onClick = { updateTracks(draftIndex) { _, t -> t.copy(included = true) } }) { Text(stringResource(R.string.select_all)) }
+                                        TextButton(onClick = { updateTracks(draftIndex) { _, t -> t.copy(included = false) } }) { Text(stringResource(R.string.select_none)) }
+                                    }
+                                }
                             }
                         }
                         itemsIndexed(draft.tracks, key = { index, _ -> "${draft.remote.remoteId}:$index" }) { trackIndex, track ->
                             val candidate = track.match.song
                             ListItem(
                                 colors = rowColors(),
-                                modifier = if (track.match.status == Match.Status.UNCERTAIN) Modifier.clickable {
-                                    drafts = drafts.mapIndexed { i, value ->
-                                        if (i != draftIndex) value else value.copy(tracks = value.tracks.mapIndexed { j, item ->
-                                            if (j == trackIndex) item.copy(accepted = !item.accepted) else item
-                                        })
-                                    }
-                                } else Modifier,
-                                leadingContent = if (track.match.status == Match.Status.UNCERTAIN) ({ Checkbox(track.accepted, onCheckedChange = null) }) else null,
+                                modifier = if (standalone) Modifier else Modifier.clickable {
+                                    updateTracks(draftIndex) { j, t -> if (j == trackIndex) t.copy(included = !t.included) else t }
+                                },
+                                leadingContent = if (standalone) null else ({ Checkbox(track.included, onCheckedChange = null) }),
+                                trailingContent = if (track.match.status != Match.Status.UNCERTAIN) null else ({
+                                    Switch(
+                                        checked = track.accepted,
+                                        onCheckedChange = { accepted -> updateTracks(draftIndex) { j, t -> if (j == trackIndex) t.copy(accepted = accepted) else t } },
+                                        modifier = Modifier.semantics { contentDescription = resources.getString(R.string.use_this_match) },
+                                    )
+                                }),
                                 headlineContent = { Text("${track.wanted.artist} - ${track.wanted.title}", maxLines = 2) },
                                 supportingContent = {
                                     Text(when (track.match.status) {
@@ -357,7 +379,7 @@ fun StreamingImportScreen(
             }
             if (step == ImportStep.SUMMARY) {
                 Button(
-                    enabled = drafts.isNotEmpty() && !busy,
+                    enabled = drafts.any { draft -> draft.tracks.any { it.included } } && !busy,
                     onClick = { withNotification { scope.launch { finishImport() } } },
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
                 ) { Text(stringResource(if (downloadSource != null) R.string.download else R.string.create_playlists)) }

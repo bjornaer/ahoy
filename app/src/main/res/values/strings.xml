@@ -174,4 +174,24 @@
     <string name="notification_preparing">Preparing downloads</string>
     <string name="notification_active">Downloading: %1$d</string>
     <string name="notification_progress">Downloading: %1$d · %2$d of %3$d MB</string>
+    <string name="youtube_engine_version">YouTube engine (yt-dlp): %1$s</string>
+    <string name="update_youtube_engine">Update YouTube engine</string>
+    <string name="updating">Updating…</string>
+    <string name="youtube_engine_updated">YouTube engine updated: %1$s → %2$s</string>
+    <string name="youtube_engine_current">YouTube engine is up to date (%1$s)</string>
+    <string name="youtube_engine_update_failed">Couldn\'t update the YouTube engine: %1$s</string>
+    <string name="update_and_retry">Update engine and retry</string>
+    <string name="retry_all">Retry all</string>
+    <string name="error_youtube_refused">YouTube refused the download</string>
+    <string name="error_no_network">No network connection</string>
+    <string name="select_all">All</string>
+    <string name="select_none">None</string>
+    <string name="n_of_m_selected">Selected: %1$d of %2$d</string>
+    <string name="use_this_match">Use this match</string>
+    <plurals name="youtube_refused_n">
+        <item quantity="one">YouTube refused %1$d download. Updating the YouTube engine usually fixes this.</item>
+        <item quantity="other">YouTube refused %1$d downloads. Updating the YouTube engine usually fixes this.</item>
+    </plurals>
+    <string name="show_key">Show key</string>
+    <string name="hide_key">Hide key</string>
 </resources>

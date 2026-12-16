@@ -21,9 +21,12 @@ import `in`.schlk.ahoy.downloader.Checksum
 import `in`.schlk.ahoy.downloader.DownloadException
 import `in`.schlk.ahoy.downloader.DownloadRequest
 import `in`.schlk.ahoy.downloader.download
+import `in`.schlk.ahoy.importer.free.InternetArchiveSource
+import `in`.schlk.ahoy.importer.free.JamendoSource
 import `in`.schlk.ahoy.importer.streaming.Acquired
 import `in`.schlk.ahoy.importer.streaming.AudioAcquirer
 import `in`.schlk.ahoy.importer.streaming.RemoteTrack
+import `in`.schlk.ahoy.importer.streaming.SecretStore
 import `in`.schlk.ahoy.importer.streaming.SpotifyAudioAcquirer
 import `in`.schlk.ahoy.importer.streaming.YouTubeAudioAcquirer
 import `in`.schlk.ahoy.importer.streaming.YouTubePlaylistProvider
@@ -57,6 +60,8 @@ internal suspend fun processDownloadJob(
     queued: DownloadJob,
     context: Context? = null,
     acquirer: AudioAcquirer? = null,
+    /** For acquirer jobs: the same song from a free source, as a rewritten job, when the acquirer has none. */
+    freeFallback: (suspend (DownloadJob) -> DownloadJob?)? = null,
     downloadFile: suspend (DownloadRequest, File, (Long, Long?) -> Unit) -> File = { request, file, progress ->
         download(request, file, progress)
     },
@@ -83,6 +88,11 @@ internal suspend fun processDownloadJob(
             when (val result = acquirer.acquire(job.remoteTrack(), library.root.incoming)) {
                 is Acquired.Saved -> result.file
                 is Acquired.Unavailable -> {
+                    val alternative = freeFallback?.invoke(job)
+                    if (alternative != null) {
+                        library.upsert(alternative)
+                        return processDownloadJob(library, alternative, context, downloadFile = downloadFile, onProgress = onProgress)
+                    }
                     library.upsert(job.copy(state = "failed", error = result.message))
                     return DownloadOutcome.FAILED
                 }
@@ -149,6 +159,15 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             SOURCE_YOUTUBE to youtube,
             SOURCE_SPOTIFY to SpotifyAudioAcquirer(YouTubePlaylistProvider(applicationContext), youtube),
         )
+        val jamendoKey = SecretStore(applicationContext, "jamendo_credentials")
+        // Jamendo first: its catalogue is licensed for download; the Archive is the wider net.
+        val freeSources = listOf(
+            JamendoSource(clientId = { jamendoKey.get("client_id") }, cacheDir = File(applicationContext.cacheDir, "jamendo")),
+            InternetArchiveSource(),
+        )
+        val freeFallback: suspend (DownloadJob) -> DownloadJob? = { job ->
+            findFreeAlternative(freeSources, job)?.let { (track, file) -> job.switchedTo(track, file) }
+        }
         // Written from the download threads, read by the ticker below.
         val active = ConcurrentHashMap<String, Pair<Long, Long?>>()
 
@@ -170,22 +189,26 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             }
         }
         val semaphore = Semaphore(2)
+        // YouTube refuses bursts, so Spotify/YouTube jobs go one at a time with a pause between them.
+        val streamingGate = Semaphore(1)
         try {
             while (true) {
                 val jobs = library.pendingDownloads()
                 if (jobs.isEmpty()) break
                 val outcomes = jobs.map { job ->
                     async {
-                        semaphore.withPermit {
+                        val acquirer = acquirers[job.source]
+                        suspend fun run() = semaphore.withPermit {
                             active[job.id] = 0L to null
                             try {
-                                processDownloadJob(library, job, context = applicationContext, acquirer = acquirers[job.source], onProgress = { done, total ->
+                                processDownloadJob(library, job, context = applicationContext, acquirer = acquirer, freeFallback = freeFallback, onProgress = { done, total ->
                                     active[job.id] = done to total
                                 })
                             } finally {
                                 active -= job.id
                             }
                         }
+                        if (acquirer == null) run() else streamingGate.withPermit { run().also { delay(STREAMING_PAUSE_MS) } }
                     }
                 }.awaitAll()
                 if (DownloadOutcome.RETRY in outcomes) return@withContext Result.retry()
@@ -222,6 +245,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
     companion object {
         const val SOURCE_SPOTIFY = "spotify"
         const val SOURCE_YOUTUBE = "youtube"
+        private const val STREAMING_PAUSE_MS = 2_000L
         private const val CHANNEL_ID = "downloads"
         private const val NOTIFICATION_ID = 42
         private const val WORK_NAME = "free-music-downloads"
