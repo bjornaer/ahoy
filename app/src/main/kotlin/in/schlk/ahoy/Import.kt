@@ -23,10 +23,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -55,7 +57,7 @@ private data class Usb(val connected: Boolean, val mtp: Boolean)
 
 private enum class Computer(val label: Int) { WINDOWS(R.string.windows), MAC(R.string.mac), LINUX(R.string.linux) }
 
-/** Import from a computer by cable (spec Facet B). Wi-Fi tab: step 6b, not built yet. */
+/** Import from a computer (spec Facet B): a Wi-Fi drop page, or the cable steps. Songs that arrive either way are listed. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ImportScreen(library: Library, back: () -> Unit, done: () -> Unit) {
@@ -63,6 +65,8 @@ fun ImportScreen(library: Library, back: () -> Unit, done: () -> Unit) {
     val scope = rememberCoroutineScope()
     var usb by remember { mutableStateOf<Usb?>(null) }
     var computer by rememberSaveable { mutableStateOf(Computer.WINDOWS) }
+    // Wi-Fi first: it works the same from any computer, while a Mac needs an extra tool for the cable (spec).
+    var wifi by rememberSaveable { mutableStateOf(true) }
     val openedAt = rememberSaveable { System.currentTimeMillis() }
     val songs by library.songs.collectAsStateWithLifecycle(emptyList())
     val arrived = songs.filter { it.addedAt >= openedAt }.sortedByDescending { it.addedAt }
@@ -89,30 +93,40 @@ fun ImportScreen(library: Library, back: () -> Unit, done: () -> Unit) {
     }) { padding ->
         LazyColumn(Modifier.padding(padding).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    Computer.entries.forEachIndexed { i, c ->
-                        SegmentedButton(computer == c, { computer = c }, SegmentedButtonDefaults.itemShape(i, Computer.entries.size)) { Text(stringResource(c.label)) }
+                PrimaryTabRow(selectedTabIndex = if (wifi) 1 else 0, containerColor = Color.Transparent) {
+                    Tab(selected = !wifi, onClick = { wifi = false }, text = { Text(stringResource(R.string.tab_cable)) })
+                    Tab(selected = wifi, onClick = { wifi = true }, text = { Text(stringResource(R.string.tab_wifi)) })
+                }
+            }
+            if (wifi) {
+                item { WifiDropPanel(library) }
+            } else {
+                item {
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        Computer.entries.forEachIndexed { i, c ->
+                            SegmentedButton(computer == c, { computer = c }, SegmentedButtonDefaults.itemShape(i, Computer.entries.size)) { Text(stringResource(c.label)) }
+                        }
                     }
                 }
-            }
-            item {
-                val state = usb
-                Text(
-                    stringResource(
-                        when {
-                            state == null -> R.string.usb_unknown
-                            !state.connected -> R.string.usb_plug_in
-                            !state.mtp -> R.string.usb_turn_on_transfer
-                            else -> R.string.usb_ready
-                        },
-                    ),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                if (state != null && state.connected && !state.mtp) {
-                    OutlinedButton(onClick = { openUsbSettings(context) }, Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.open_usb_settings)) }
+                item {
+                    val state = usb
+                    Text(
+                        stringResource(
+                            when {
+                                state == null -> R.string.usb_unknown
+                                !state.connected -> R.string.usb_plug_in
+                                !state.mtp -> R.string.usb_turn_on_transfer
+                                else -> R.string.usb_ready
+                            },
+                        ),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    if (state != null && state.connected && !state.mtp) {
+                        OutlinedButton(onClick = { openUsbSettings(context) }, Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.open_usb_settings)) }
+                    }
                 }
+                item { ComputerSteps(computer, context) }
             }
-            item { ComputerSteps(computer, context) }
             item {
                 Button(onClick = { scope.launch { library.refresh(); done() } }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.done)) }
             }

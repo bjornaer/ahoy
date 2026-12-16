@@ -210,4 +210,19 @@
     <string name="covers_queued">Looking for covers in the background</string>
     <string name="spotify_embed_cap">Without signing in, Spotify shares only part of this playlist (tracks loaded: %1$d of %2$d). For all of them, export the playlist as CSV with Exportify and import that file.</string>
     <string name="open_exportify">Open Exportify</string>
+    <string name="tab_cable">Cable</string>
+    <string name="tab_wifi">Wi-Fi</string>
+    <string name="wifi_no_network">Connect the phone to the same Wi-Fi network as the computer.</string>
+    <string name="check_again">Check again</string>
+    <string name="wifi_permission_needed">Allow Ahoy to be reached on your local network, or the computer can\'t open the page.</string>
+    <string name="allow">Allow</string>
+    <string name="open_app_settings">Open app settings</string>
+    <string name="wifi_stopped_idle">The page stopped after 10 minutes without uploads.</string>
+    <string name="wifi_stopped_tries">The page stopped after 5 wrong codes.</string>
+    <string name="start_again">Start again</string>
+    <string name="wifi_failed">Couldn\'t start the page: %1$s</string>
+    <string name="wifi_open_page">On the computer, open this address in a browser:</string>
+    <string name="wifi_code">Code: %1$s</string>
+    <string name="wifi_keep_open">Drop songs on the page; they appear below as they arrive. Keep this screen open: the page stops when you leave it or after 10 minutes without uploads.</string>
+    <string name="wifi_trusted_network">Use a trusted network. The page isn\'t encrypted, so others on the same Wi-Fi could see what you send.</string>
 </resources>

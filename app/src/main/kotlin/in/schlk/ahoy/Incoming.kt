@@ -69,7 +69,7 @@ private fun mimeExtension(context: Context, uri: Uri): String? {
     return extension?.takeIf { it in Library.AUDIO_EXTENSIONS }
 }
 
-private fun uniqueFile(directory: File, name: String): File {
+internal fun uniqueFile(directory: File, name: String): File {
     val extension = name.substringAfterLast('.', "").let { if (it.isEmpty()) "" else ".$it" }
     val base = name.removeSuffix(extension)
     var candidate = File(directory, name)

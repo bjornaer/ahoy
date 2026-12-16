@@ -209,4 +209,19 @@
     <string name="covers_queued">Buscando portadas en segundo plano</string>
     <string name="spotify_embed_cap">Sin iniciar sesión, Spotify solo comparte parte de esta lista (canciones cargadas: %1$d de %2$d). Para tenerlas todas, expórtala como CSV con Exportify e importa ese archivo.</string>
     <string name="open_exportify">Abrir Exportify</string>
+    <string name="tab_cable">Cable</string>
+    <string name="tab_wifi">Wi-Fi</string>
+    <string name="wifi_no_network">Conecta el teléfono a la misma red Wi-Fi que el ordenador.</string>
+    <string name="check_again">Comprobar de nuevo</string>
+    <string name="wifi_permission_needed">Permite que Ahoy sea accesible en tu red local; si no, el ordenador no puede abrir la página.</string>
+    <string name="allow">Permitir</string>
+    <string name="open_app_settings">Abrir ajustes de la app</string>
+    <string name="wifi_stopped_idle">La página se detuvo tras 10 minutos sin subidas.</string>
+    <string name="wifi_stopped_tries">La página se detuvo tras 5 códigos incorrectos.</string>
+    <string name="start_again">Empezar de nuevo</string>
+    <string name="wifi_failed">No se pudo iniciar la página: %1$s</string>
+    <string name="wifi_open_page">En el ordenador, abre esta dirección en un navegador:</string>
+    <string name="wifi_code">Código: %1$s</string>
+    <string name="wifi_keep_open">Suelta canciones en la página; aparecen abajo a medida que llegan. Deja esta pantalla abierta: la página se detiene al salir o tras 10 minutos sin subidas.</string>
+    <string name="wifi_trusted_network">Usa una red de confianza. La página no está cifrada, así que otros en la misma Wi-Fi podrían ver lo que envías.</string>
 </resources>
