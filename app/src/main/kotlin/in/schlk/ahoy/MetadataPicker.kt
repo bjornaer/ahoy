@@ -81,7 +81,7 @@ fun MetadataPickerDialog(library: Library, song: Song, onDone: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val saveFailed = stringResource(R.string.error_FILE_OPERATION_FAILED)
-    var queryTitle by remember { mutableStateOf(song.title) }
+    var queryTitle by remember { mutableStateOf(searchTitle(song.title)) }
     var queryArtist by remember { mutableStateOf(song.artist) }
     var searching by remember { mutableStateOf(false) }
     var candidates by remember { mutableStateOf<List<MetadataCandidate>?>(null) }

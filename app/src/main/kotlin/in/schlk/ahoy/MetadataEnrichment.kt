@@ -18,6 +18,18 @@ import java.io.File
 import java.io.IOException
 import java.net.URLEncoder
 
+private const val VERSION_HINT = """(remaster(ed)?|mix|mono|stereo|live|version|edit|deluxe|anniversary|single|bonus|demo|acoustic|\d{4})"""
+private val TRAILING_VERSION = Regex("""\s+-\s+[^-]*\b$VERSION_HINT\b[^-]*$""", RegexOption.IGNORE_CASE)
+// Brackets also hold upload noise from YouTube titles: "(Official Video)", "[HD]".
+private val BRACKETED_VERSION = Regex("""\s*[(\[][^)\]]*\b($VERSION_HINT|official|video|audio|lyrics?|hd|hq|4k)\b[^)\]]*[)\]]""", RegexOption.IGNORE_CASE)
+
+/**
+ * The title to search providers with: streaming services append the edition ("Blackbird - Remastered 2009",
+ * "Landslide (Live)"), and MusicBrainz finds no recording under that name. Only for searching; the stored title keeps it.
+ */
+internal fun searchTitle(title: String): String =
+    title.replace(TRAILING_VERSION, "").replace(BRACKETED_VERSION, "").trim().ifEmpty { title.trim() }
+
 /** One provider's answer for a song. Enrichment takes each provider's first; the picker shows several. */
 internal data class MetadataCandidate(
     val provider: String,
@@ -58,15 +70,17 @@ internal suspend fun enrichDownloadedSong(
     val secrets = SecretStore(context, "metadata_credentials")
     var metadata = MetadataCandidate("", wantedTitle, wantedArtist, "")
     var artworkSaved = false
+    val query = searchTitle(wantedTitle)
     val providers: List<suspend () -> MetadataCandidate?> = listOf(
-        { musicBrainz(wantedTitle, wantedArtist, isrc, 1).firstOrNull() },
-        { audioDb(secrets, wantedTitle, wantedArtist, 1).firstOrNull() },
-        { lastFm(secrets, wantedTitle, wantedArtist).firstOrNull() },
+        { musicBrainz(query, wantedArtist, isrc, 1).firstOrNull() },
+        { audioDb(secrets, query, wantedArtist, 1).firstOrNull() },
+        { lastFm(secrets, query, wantedArtist).firstOrNull() },
     )
     for (provider in providers) {
         val result = runCatching { provider() }.getOrNull() ?: continue
         metadata = metadata.copy(
-            title = result.title.ifBlank { metadata.title },
+            // "Blackbird" for "Blackbird - Remastered 2009" is the same song: keep the edition; the picker can drop it.
+            title = result.title.takeUnless { it.isBlank() || it.equals(query, ignoreCase = true) } ?: metadata.title,
             artist = result.artist.ifBlank { metadata.artist },
             album = result.album.ifBlank { metadata.album },
         )
@@ -75,7 +89,7 @@ internal suspend fun enrichDownloadedSong(
             artworkSaved = runCatching { saveArtwork(context, songId, artUrl, result.artHosts) }.getOrDefault(false)
         }
         if (!artworkSaved) {
-            val fallback = runCatching { musicBrainzReleaseGroupArt(metadata.title, metadata.artist) }.getOrNull()
+            val fallback = runCatching { musicBrainzReleaseGroupArt(searchTitle(metadata.title), metadata.artist) }.getOrNull()
             if (fallback != null) {
                 artworkSaved = runCatching { saveArtwork(context, songId, fallback.first, fallback.second) }.getOrDefault(false)
             }
