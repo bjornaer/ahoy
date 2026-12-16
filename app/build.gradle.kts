@@ -9,6 +9,8 @@ val appVersionCode = Regex("""^(\d+)\.(\d+)\.(\d+)""").find(appVersion)
     ?.destructured?.let { (a, b, c) -> a.toInt() * 1_000_000 + b.toInt() * 1_000 + c.toInt() } ?: 1
 
 android {
+    // Lists English, Spanish, German and Brazilian Portuguese under the system's App languages (Android 13+).
+    androidResources { generateLocaleConfig = true }
     namespace = "in.schlk.ahoy"
     compileSdk { version = release(37) { minorApiLevel = 2 } } // Compose BOM 2026.12 needs 37.1+
     defaultConfig {

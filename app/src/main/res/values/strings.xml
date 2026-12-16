@@ -70,7 +70,7 @@
     <string name="usb_ready">File transfer is on.</string>
     <string name="open_usb_settings">Open USB settings</string>
     <string name="steps_windows">1. Open File Explorer.\n2. Open the phone, then Internal shared storage.\n3. Go to %1$s.\n4. Copy your songs into that folder.</string>
-    <string name="steps_mac">macOS can\'t open Android phones by itself. Install OpenMTP (free), open the phone in it and copy your songs into %1$s. Copying over Wi-Fi is coming in a later build.</string>
+    <string name="steps_mac">macOS can\'t open Android phones by itself. Use the Wi-Fi tab, or install OpenMTP (free), open the phone in it and copy your songs into %1$s.</string>
     <string name="steps_linux">Open the phone in your file manager and copy songs into %1$s, or run:</string>
     <string name="copy">Copy</string>
     <string name="done">Done</string>
@@ -120,14 +120,6 @@
     <string name="search_free_music">Search free music</string>
     <string name="song_added">Song added to the playlist</string>
     <string name="shared_import_result">%1$d songs added · %2$d failed</string>
-    <string name="disconnect">Disconnect</string>
-    <string name="spotify_paired">Spotify account paired</string>
-    <string name="spotify_pair_explanation">Pair a Premium account to read Spotify links and download available audio.</string>
-    <string name="pair_spotify">Pair Spotify</string>
-    <string name="open_pairing_page">Open pairing page</string>
-    <string name="spotify_pair_code">Code: %1$s</string>
-    <string name="spotify_pair_waiting">Approve the code in your browser. Ahoy will continue automatically.</string>
-    <string name="spotify_pair_expired">Pairing expired. Start again.</string>
     <string name="download_from_spotify">Download from Spotify</string>
     <string name="downloading">Downloading…</string>
     <string name="download_from_youtube">Download from YouTube</string>
@@ -154,9 +146,6 @@
     <string name="audiodb_api_key">TheAudioDB API key</string>
     <string name="get_lastfm_key">Get Last.fm API key</string>
     <string name="lastfm_api_key">Last.fm API key</string>
-    <string name="pair_with_connect">Pair with Spotify Connect</string>
-    <string name="zeroconf_instructions">On the same Wi-Fi network, open Spotify on your other device and choose Ahoy from its available devices.</string>
-    <string name="zeroconf_permission">Local network access is required for Spotify Connect pairing.</string>
     <string name="downloads">Downloads</string>
     <string name="downloads_active">In progress</string>
     <string name="downloads_failed">Failed</string>
@@ -250,4 +239,7 @@
         <item quantity="other">Downloads finished: %d songs added</item>
     </plurals>
     <string name="import_exportify_csv">Import the CSV</string>
+    <string name="language">Language</string>
+    <string name="language_system">Phone\'s language</string>
+    <string name="jamendo_key_hint">Jamendo: add a client ID in Settings for more free-music results.</string>
 </resources>

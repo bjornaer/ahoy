@@ -68,7 +68,7 @@
     <string name="usb_ready">La transferencia de archivos está activada.</string>
     <string name="open_usb_settings">Abrir ajustes USB</string>
     <string name="steps_windows">1. Abre el Explorador de archivos.\n2. Abre el teléfono y luego Almacenamiento interno compartido.\n3. Ve a %1$s.\n4. Copia tus canciones en esa carpeta.</string>
-    <string name="steps_mac">macOS no abre teléfonos Android por sí solo. Instala OpenMTP (gratis), abre el teléfono y copia tus canciones en %1$s. La copia por Wi-Fi llegará en una versión posterior.</string>
+    <string name="steps_mac">macOS no abre teléfonos Android por sí solo. Usa la pestaña Wi-Fi, o instala OpenMTP (gratis), abre el teléfono en él y copia tus canciones en %1$s.</string>
     <string name="steps_linux">Abre el teléfono en el gestor de archivos y copia las canciones en %1$s, o ejecuta:</string>
     <string name="copy">Copiar</string>
     <string name="done">Listo</string>
@@ -92,8 +92,6 @@
         <item quantity="other">%d posibles duplicados</item>
     </plurals>
     <string name="playlist_from_file">Lista desde un archivo (CSV, M3U)</string>
-    <string name="spotify" translatable="false">Spotify</string>
-    <string name="youtube" translatable="false">YouTube</string>
     <string name="free_music">Música libre</string>
     <string name="paste_playlist_or_song_url">Pega la URL de una lista o canción</string>
     <string name="load_url">Cargar URL</string>
@@ -118,14 +116,6 @@
     <string name="search_free_music">Buscar música libre</string>
     <string name="song_added">Canción añadida a la lista</string>
     <string name="shared_import_result">%1$d canciones añadidas · %2$d fallidas</string>
-    <string name="disconnect">Desconectar</string>
-    <string name="spotify_paired">Cuenta de Spotify vinculada</string>
-    <string name="spotify_pair_explanation">Vincula una cuenta Premium para leer enlaces de Spotify y descargar el audio disponible.</string>
-    <string name="pair_spotify">Vincular Spotify</string>
-    <string name="open_pairing_page">Abrir página de vinculación</string>
-    <string name="spotify_pair_code">Código: %1$s</string>
-    <string name="spotify_pair_waiting">Aprueba el código en tu navegador. Ahoy continuará automáticamente.</string>
-    <string name="spotify_pair_expired">La vinculación caducó. Inténtalo de nuevo.</string>
     <string name="download_from_spotify">Descargar desde Spotify</string>
     <string name="downloading">Descargando…</string>
     <string name="download_from_youtube">Descargar desde YouTube</string>
@@ -152,9 +142,6 @@
     <string name="audiodb_api_key">Clave de API de TheAudioDB</string>
     <string name="get_lastfm_key">Obtener clave de Last.fm</string>
     <string name="lastfm_api_key">Clave de API de Last.fm</string>
-    <string name="pair_with_connect">Vincular con Spotify Connect</string>
-    <string name="zeroconf_instructions">En la misma red Wi-Fi, abre Spotify en tu otro dispositivo y elige Ahoy en los dispositivos disponibles.</string>
-    <string name="zeroconf_permission">Se necesita acceso a la red local para vincular con Spotify Connect.</string>
     <string name="downloads">Descargas</string>
     <string name="downloads_active">En curso</string>
     <string name="downloads_failed">Fallidas</string>
@@ -251,4 +238,7 @@
         <item quantity="other">Descargas terminadas: %d canciones añadidas</item>
     </plurals>
     <string name="import_exportify_csv">Importar el CSV</string>
+    <string name="language">Idioma</string>
+    <string name="language_system">Idioma del teléfono</string>
+    <string name="jamendo_key_hint">Jamendo: añade un ID de cliente en Ajustes para ver más música libre.</string>
 </resources>

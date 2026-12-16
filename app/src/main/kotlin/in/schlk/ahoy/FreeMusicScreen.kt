@@ -192,9 +192,11 @@ fun FreeMusicScreen(
             ) { Text(stringResource(R.string.search)) }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             errors.forEach { (source, message) ->
+                // The Jamendo module says "Optional: …" in English when no key is set; that one is a hint, not an error.
+                val hint = message.startsWith("Optional:")
                 Text(
-                    "${source.label()}: $message",
-                    color = if (message.startsWith("Optional:")) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.error,
+                    if (hint) stringResource(R.string.jamendo_key_hint) else "${source.label()}: $message",
+                    color = if (hint) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.error,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 )
             }

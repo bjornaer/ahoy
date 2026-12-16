@@ -404,6 +404,7 @@ fun SettingsScreen(library: Library, themeId: String, onTheme: (String) -> Unit,
             colors = barColors(),
             title = { Text(stringResource(R.string.settings)) },
             navigationIcon = { IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) } },
+            actions = { LanguageButton() },
         )
     }) { padding ->
         Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
