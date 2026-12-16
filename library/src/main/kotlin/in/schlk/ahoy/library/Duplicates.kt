@@ -1,6 +1,7 @@
 package `in`.schlk.ahoy.library
 
 import java.text.Normalizer
+import kotlin.math.abs
 
 /**
  * Duplicate matching (spec: Duplicate detection). Every threshold lives here.
@@ -17,6 +18,66 @@ object DuplicateRules {
 enum class DuplicateLabel { IDENTICAL, LIKELY, SIMILAR }
 
 data class DuplicatePair(val a: Song, val b: Song, val label: DuplicateLabel)
+
+data class WantedTrack(
+    val title: String,
+    val artist: String,
+    val album: String?,
+    val durationMs: Long?,
+    val isrc: String?,
+)
+
+data class Match(val status: Status, val song: Song? = null) {
+    enum class Status { MATCHED, UNCERTAIN, MISSING }
+}
+
+private data class TrackCandidate(
+    val song: Song,
+    val label: DuplicateLabel,
+    val titleScore: Double,
+    val artistScore: Double,
+    val durationDifference: Long,
+)
+
+/** Matches an imported track to a present song, preferring ISRC over fuzzy metadata. */
+fun matchTrack(want: WantedTrack, songs: List<Song>): Match {
+    val present = songs.filter { it.state == SongState.PRESENT }
+    val wantedIsrc = want.isrc?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }
+    if (wantedIsrc != null) {
+        present.firstOrNull { it.isrc?.trim()?.uppercase() == wantedIsrc }
+            ?.let { return Match(Match.Status.MATCHED, it) }
+    }
+    if (normalise(want.title).text.isEmpty()) return Match(Match.Status.MISSING)
+
+    val candidates = present.mapNotNull { song ->
+        // Account exports have no duration: in that case title, artist and version decide the match.
+        val wantedDuration = want.durationMs ?: song.durationMs
+        val wanted = Song(
+            id = "wanted", fileName = "", size = 0, mtime = 0, sha256 = "wanted",
+            title = want.title, artist = want.artist, album = want.album.orEmpty(),
+            durationMs = wantedDuration, isrc = want.isrc, format = "", addedAt = 0,
+        )
+        val label = labelMetadata(wanted, song) ?: return@mapNotNull null
+        TrackCandidate(
+            song = song,
+            label = label,
+            titleScore = jaroWinkler(normalise(want.title).text, normalise(song.title).text),
+            artistScore = jaroWinkler(normalise(want.artist).text, normalise(song.artist).text),
+            durationDifference = want.durationMs?.let { abs(it - song.durationMs) } ?: 0,
+        )
+    }.sortedWith(
+        compareByDescending<TrackCandidate> { it.label == DuplicateLabel.LIKELY || it.label == DuplicateLabel.IDENTICAL }
+            .thenByDescending { it.titleScore }
+            .thenByDescending { it.artistScore }
+            .thenBy { it.durationDifference }
+            .thenBy { it.song.id }
+    )
+    val best = candidates.firstOrNull() ?: return Match(Match.Status.MISSING)
+    return when (best.label) {
+        DuplicateLabel.IDENTICAL, DuplicateLabel.LIKELY -> Match(Match.Status.MATCHED, best.song)
+        DuplicateLabel.SIMILAR -> Match(Match.Status.UNCERTAIN, best.song)
+    }
+}
 
 /** Normalised title or artist: plain words, plus the version words pulled out. */
 data class Normal(val text: String, val versions: Set<String>)
@@ -59,6 +120,10 @@ fun jaroWinkler(a: String, b: String): Double {
 
 fun labelPair(a: Song, b: Song): DuplicateLabel? {
     if (a.sha256 == b.sha256) return DuplicateLabel.IDENTICAL
+    return labelMetadata(a, b)
+}
+
+private fun labelMetadata(a: Song, b: Song): DuplicateLabel? {
     val ta = normalise(a.title)
     val tb = normalise(b.title)
     if (jaroWinkler(ta.text, tb.text) < DuplicateRules.TITLE) return null

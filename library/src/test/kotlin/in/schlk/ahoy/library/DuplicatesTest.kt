@@ -92,6 +92,27 @@ class DuplicatesTest {
         db.close()
     }
 
+    @Test fun trackMatchPrefersIsrcAndHandlesUnknownDuration() {
+        val wanted = WantedTrack("Different title", "Different artist", null, null, " usrc1  ")
+        val byIsrc = song("Not the same", "Nobody").copy(isrc = "USRC1")
+        assertEquals(Match.Status.MATCHED, matchTrack(wanted, listOf(byIsrc)).status)
+        assertEquals(byIsrc.id, matchTrack(wanted, listOf(byIsrc)).song?.id)
+
+        val exact = song("Heroes", "Heroes del Silencio")
+        val noLength = WantedTrack("03 - Héroes", "Héroes del Silencio", null, null, null)
+        val match = matchTrack(noLength, listOf(exact))
+        assertEquals(Match.Status.MATCHED, match.status)
+        assertEquals(exact.id, match.song?.id)
+    }
+
+    @Test fun trackMatchSeparatesUncertainAndMissing() {
+        val candidate = song("Yesterday", "The Beatles", 125)
+        val uncertain = WantedTrack("Yesterday", "The Beatles", null, 180_000, null)
+        assertEquals(Match.Status.UNCERTAIN, matchTrack(uncertain, listOf(candidate)).status)
+        assertEquals(Match.Status.MISSING, matchTrack(uncertain.copy(artist = "Someone Else"), listOf(candidate)).status)
+        assertEquals(Match.Status.MISSING, matchTrack(uncertain.copy(durationMs = 125_000), listOf(candidate.copy(state = SongState.MISSING))).status)
+    }
+
     @Test fun settlingScanWaitsForStableSize() = runBlocking { // C1: no half-copied file
         val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AhoyDb::class.java).build()
         val dir = tmp.newFolder("root3")

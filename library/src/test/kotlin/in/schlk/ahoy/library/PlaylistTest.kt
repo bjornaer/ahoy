@@ -105,4 +105,47 @@ class PlaylistTest {
         assertFalse(File(root.playlists, "Road trip.m3u8").exists())
         assertTrue(dao.allPlaylists().isEmpty())
     }
+
+    // S1
+    @Test fun importPlaylistKeepsOrderAndFortyMissingEntries() = runBlocking {
+        for (i in 0 until 60) File(root.songs, "$i.mp3").writeText("$i")
+        lib.scan()
+        val ids = dao.liveSongs().associate { it.title.removePrefix("T ").toInt() to it.id }
+        val wanted = (0 until 100).map { i ->
+            WantedTrack("Track $i", "Artist", "Album", 100_000L + i, null) to if (i < 60) ids.getValue(i) else null
+        }
+        val p = lib.importPlaylist("Streaming", wanted, null)
+        val entries = dao.entries(p)
+        assertEquals(100, entries.size)
+        assertEquals((0 until 100).toList(), entries.map { it.position })
+        assertEquals(60, entries.count { it.songId != null })
+        assertEquals(40, entries.count { it.songId == null })
+        assertEquals((0 until 100).map { "Track $it" }, entries.map { it.wantedTitle })
+        assertEquals(40, m3u("Streaming").lines().count { it.startsWith("# missing:") })
+    }
+
+    // S2
+    @Test fun scanFillsWantedEntryWhenMatchingFileArrives() = runBlocking {
+        val p = lib.importPlaylist(
+            "Streaming",
+            listOf(WantedTrack("T later", "Art", null, 61_000, null) to null),
+            null,
+        )
+        assertTrue(m3u("Streaming").contains("# missing: Art - T later"))
+        File(root.songs, "later.mp3").writeText("audio")
+        lib.scan()
+        val entry = dao.entries(p).single()
+        assertEquals(dao.liveSongs().single { it.fileName == "later.mp3" }.id, entry.songId)
+        assertFalse(m3u("Streaming").contains("# missing:"))
+    }
+
+    @Test fun importPlaylistMergeAppendsWithoutDroppingWantedMetadata() = runBlocking {
+        val existing = song("a.mp3")
+        val p = lib.importPlaylist("Mix", listOf(WantedTrack("One", "Artist", null, null, null) to existing), null)
+        lib.importPlaylist("Ignored", listOf(WantedTrack("Two", "Artist", null, null, null) to null), p)
+        val entries = dao.entries(p)
+        assertEquals(listOf(existing, null), entries.map { it.songId })
+        assertEquals(listOf("One", "Two"), entries.map { it.wantedTitle })
+        assertEquals(listOf(0, 1), entries.map { it.position })
+    }
 }

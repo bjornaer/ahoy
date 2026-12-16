@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
@@ -15,6 +16,13 @@ import java.util.UUID
 class LibraryException(val problem: Problem) : Exception(problem.name) {
     enum class Problem { EMPTY_NAME, BAD_CHARACTERS, NAME_TOO_LONG, NAME_TAKEN, NOT_FOUND, FILE_OPERATION_FAILED }
 }
+
+data class Provenance(
+    val source: String?,
+    val sourceUrl: String?,
+    val licenceUrl: String?,
+    val credit: String?,
+)
 
 /**
  * Owns Songs/, .trash/ and the database. Every file change goes through here.
@@ -57,6 +65,38 @@ class Library(
     /** Where the song's file is right now. Lets the player follow renames and deletes mid-queue. */
     suspend fun fileOf(songId: String): File? = dao.song(songId)?.let {
         File(if (it.state == SongState.TRASHED) root.trash else root.songs, it.fileName)
+    }
+
+    /** Moves a validated audio file out of .incoming; every other importer goes through here. */
+    suspend fun ingest(file: File, provenance: Provenance?): Song = locked {
+        root.ensureDirs()
+        val incoming = root.incoming.canonicalFile
+        val source = file.canonicalFile
+        val inside = source != incoming && source.toPath().startsWith(incoming.toPath())
+        if (!inside || !source.isFile || !isAudio(source)) {
+            if (inside) source.delete()
+            fail(LibraryException.Problem.FILE_OPERATION_FAILED)
+        }
+        val tags = try { readTags(source) } catch (_: Exception) { null }
+        if (tags == null && !hasAudioSignature(source)) {
+            source.delete()
+            fail(LibraryException.Problem.FILE_OPERATION_FAILED)
+        }
+        val to = try {
+            checkName(source.nameWithoutExtension, source.name)
+            uniqueName(source.name).also { checkName(it.removeSuffix(extensionOf(it)), it) }
+        } catch (e: LibraryException) {
+            source.delete()
+            throw e
+        }
+        val id = newId()
+        val row = Journal(
+            id = newId(), kind = JournalKind.INGEST, songId = id,
+            fromName = source.relativeTo(incoming).path, toName = to,
+            createdAt = now(), provenance = encodeProvenance(provenance),
+        )
+        journalled(row) { source.renameTo(File(root.songs, to)) }
+        dao.song(id) ?: fail(LibraryException.Problem.FILE_OPERATION_FAILED)
     }
 
     /** Startup work: finish or undo interrupted operations, empty old trash, scan. */
@@ -197,6 +237,16 @@ class Library(
         }
         for (gone in orphans) if (gone.state != SongState.MISSING) dao.update(gone.copy(state = SongState.MISSING))
 
+        val present = dao.liveSongs().filter { it.state == SongState.PRESENT }
+        for (entry in dao.wantedEntries()) {
+            val want = WantedTrack(
+                title = entry.wantedTitle!!, artist = entry.wantedArtist.orEmpty(),
+                album = entry.wantedAlbum, durationMs = entry.wantedDurationMs, isrc = entry.wantedIsrc,
+            )
+            val match = matchTrack(want, present)
+            if (match.status == Match.Status.MATCHED && match.song != null) dao.setEntrySong(entry.id, match.song.id)
+        }
+
         if (changed.isNotEmpty()) onFilesChanged(changed)
         syncPlaylistFiles()
     }
@@ -243,6 +293,34 @@ class Library(
             dao.update(playlist.copy(updatedAt = now()))
         }
         writePlaylistFile(playlistId)
+    }
+
+    /** Imports remote order and metadata; a null song id leaves a wanted, missing entry. */
+    suspend fun importPlaylist(
+        name: String,
+        tracks: List<Pair<WantedTrack, String?>>,
+        mergeInto: String?,
+    ): String = locked {
+        val existing = mergeInto?.let { dao.playlist(it) ?: fail(LibraryException.Problem.NOT_FOUND) }
+        val playlistName = if (existing == null) checkedPlaylistName(name) else existing.name
+        if (existing == null && dao.playlistByName(playlistName) != null) fail(LibraryException.Problem.NAME_TAKEN)
+        val id = existing?.id ?: newId()
+        val timestamp = now()
+        db.withTransaction {
+            if (existing == null) dao.insert(Playlist(id, playlistName, timestamp, timestamp))
+            var position = dao.entryCount(id)
+            for ((want, songId) in tracks) {
+                if (songId != null && dao.song(songId)?.state != SongState.PRESENT) fail(LibraryException.Problem.NOT_FOUND)
+                dao.insert(PlaylistEntry(
+                    id = newId(), playlistId = id, position = position++, songId = songId,
+                    wantedTitle = want.title, wantedArtist = want.artist, wantedAlbum = want.album,
+                    wantedDurationMs = want.durationMs, wantedIsrc = want.isrc,
+                ))
+            }
+            dao.playlist(id)?.let { dao.update(it.copy(updatedAt = timestamp)) }
+        }
+        syncPlaylistFiles()
+        id
     }
 
     suspend fun removeEntries(playlistId: String, entryIds: List<String>) = locked {
@@ -294,7 +372,7 @@ class Library(
                 val artist = song?.artist ?: entry.wantedArtist
                 val title = song?.title ?: entry.wantedTitle
                 val label = listOfNotNull(artist, title).filter { it.isNotEmpty() }.joinToString(" - ").replace('\n', ' ')
-                if (song == null || song.state == SongState.TRASHED) {
+                if (song == null || song.state != SongState.PRESENT) {
                     append("# missing: ").append(label).append('\n')
                 } else {
                     append("#EXTINF:").append(song.durationMs / 1000).append(',').append(label).append('\n')
@@ -335,16 +413,27 @@ class Library(
                 dao.deleteEmptyEntries()
                 dao.renumberEntries()
             }
+            JournalKind.INGEST -> if (dao.song(row.songId) == null) {
+                val file = File(root.songs, row.toName!!)
+                val provenance = decodeProvenance(row.provenance)
+                val song = describe(file, null, sha256(file)).copy(
+                    id = row.songId, addedAt = row.createdAt,
+                    source = provenance?.source, sourceUrl = provenance?.sourceUrl,
+                    licenceUrl = provenance?.licenceUrl, credit = provenance?.credit,
+                )
+                dao.insert(song)
+            }
         }
     }
 
     private fun source(row: Journal) = when (row.kind) {
         JournalKind.RENAME, JournalKind.TRASH -> File(root.songs, row.fromName)
+        JournalKind.INGEST -> File(root.incoming, row.fromName)
         else -> File(root.trash, row.fromName)
     }
 
     private fun target(row: Journal) = when (row.kind) {
-        JournalKind.RENAME, JournalKind.RESTORE -> File(root.songs, row.toName!!)
+        JournalKind.RENAME, JournalKind.RESTORE, JournalKind.INGEST -> File(root.songs, row.toName!!)
         JournalKind.TRASH -> File(root.trash, row.toName!!)
         else -> null
     }
@@ -390,13 +479,48 @@ class Library(
         }
 
         private fun create(app: Context) = Library(
-            db = Room.databaseBuilder(app, AhoyDb::class.java, "ahoy.db").build(),
+            db = Room.databaseBuilder(app, AhoyDb::class.java, "ahoy.db").addMigrations(AhoyDb.MIGRATION_1_2).build(),
             root = MediaDirsRoot(app),
             readTags = ::readTags,
             writeTitle = ::writeTitle,
             onFilesChanged = { files -> MediaScannerConnection.scanFile(app, files.map { it.path }.toTypedArray(), null, null) },
         )
     }
+}
+
+private fun hasAudioSignature(file: File): Boolean {
+    val bytes = ByteArray(12)
+    try {
+        file.inputStream().use { input ->
+            var offset = 0
+            while (offset < bytes.size) {
+                val read = input.read(bytes, offset, bytes.size - offset)
+                if (read <= 0) break
+                offset += read
+            }
+        }
+    } catch (_: Exception) {
+        return false
+    }
+    fun ascii(at: Int, length: Int) = bytes.copyOfRange(at, at + length).toString(Charsets.US_ASCII)
+    return ascii(0, 3) == "ID3" || ascii(0, 4) == "fLaC" || ascii(0, 4) == "OggS" ||
+        ascii(0, 4) == "RIFF" || ascii(4, 4) == "ftyp"
+}
+
+private fun encodeProvenance(provenance: Provenance?): String? = provenance?.let {
+    JSONObject().apply {
+        put("source", it.source)
+        put("sourceUrl", it.sourceUrl)
+        put("licenceUrl", it.licenceUrl)
+        put("credit", it.credit)
+    }.toString()
+}
+
+private fun decodeProvenance(json: String?): Provenance? {
+    if (json == null) return null
+    val value = JSONObject(json)
+    fun text(name: String) = if (value.has(name) && !value.isNull(name)) value.getString(name) else null
+    return Provenance(text("source"), text("sourceUrl"), text("licenceUrl"), text("credit"))
 }
 
 private fun fail(problem: LibraryException.Problem): Nothing = throw LibraryException(problem)

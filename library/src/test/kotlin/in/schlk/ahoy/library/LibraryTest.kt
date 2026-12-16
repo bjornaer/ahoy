@@ -14,6 +14,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import org.json.JSONObject
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
@@ -188,5 +189,59 @@ class LibraryTest {
         assertEquals(SongState.MISSING, song("a.mp3").state)
         f.writeBytes(bytes); lib.scan()
         assertEquals(SongState.PRESENT, song("a.mp3").state)
+    }
+
+    @Test fun ingestRejectsTraversalWithoutDeletingOutsideFile() = runBlocking {
+        val outside = File(root.dir.parentFile, "outside.mp3").apply { writeBytes("ID3 valid".toByteArray()) }
+        try {
+            lib.ingest(File(root.incoming, "../../outside.mp3"), null)
+            fail()
+        } catch (e: LibraryException) {
+            assertEquals(LibraryException.Problem.FILE_OPERATION_FAILED, e.problem)
+        }
+        assertTrue(outside.exists())
+        assertTrue(songs().isEmpty())
+    }
+
+    @Test fun ingestDeletesRenamedNonAudio() = runBlocking {
+        val fake = put("fake.mp3", "MZ this is not audio", root.incoming)
+        try {
+            lib.ingest(fake, null)
+            fail()
+        } catch (e: LibraryException) {
+            assertEquals(LibraryException.Problem.FILE_OPERATION_FAILED, e.problem)
+        }
+        assertFalse(fake.exists())
+        assertTrue(songs().isEmpty())
+    }
+
+    @Test fun ingestMovesValidAudioAndKeepsProvenance() = runBlocking {
+        val incoming = put("song.mp3", dir = root.incoming).apply { writeBytes("ID3 valid audio".toByteArray()) }
+        val song = lib.ingest(incoming, Provenance("archive", "https://archive.org/item/x", "https://creativecommons.org/licenses/by/4.0/", "An Artist"))
+        assertEquals("song.mp3", song.fileName)
+        assertTrue(File(root.songs, "song.mp3").exists())
+        assertFalse(incoming.exists())
+        assertEquals("archive", song.source)
+        assertEquals("https://archive.org/item/x", song.sourceUrl)
+        assertEquals("https://creativecommons.org/licenses/by/4.0/", song.licenceUrl)
+        assertEquals("An Artist", song.credit)
+    }
+
+    @Test fun recoverCompletesIngestWithProvenance() = runBlocking {
+        val incoming = put("song.mp3", dir = root.incoming).apply { writeBytes("ID3 valid audio".toByteArray()) }
+        val provenance = JSONObject()
+            .put("source", "jamendo")
+            .put("sourceUrl", "https://jamendo.com/track/1")
+            .put("licenceUrl", "https://creativecommons.org/licenses/by-nc/4.0/")
+            .put("credit", "An Artist")
+            .toString()
+        dao.insert(Journal("j", JournalKind.INGEST, "song-id", incoming.name, "song.mp3", clock, provenance))
+        incoming.renameTo(File(root.songs, "song.mp3"))
+        lib.recover()
+        val song = dao.song("song-id")!!
+        assertEquals("song.mp3", song.fileName)
+        assertEquals("jamendo", song.source)
+        assertEquals("An Artist", song.credit)
+        assertTrue(dao.journal().isEmpty())
     }
 }

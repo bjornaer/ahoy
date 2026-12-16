@@ -15,6 +15,8 @@ import androidx.room.Transaction
 import androidx.room.Embedded
 import androidx.room.RoomDatabase
 import androidx.room.Update
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 object SongState {
@@ -109,6 +111,8 @@ data class Journal(
     @ColumnInfo(name = "from_name") val fromName: String,
     @ColumnInfo(name = "to_name") val toName: String?,
     @ColumnInfo(name = "created_at") val createdAt: Long,
+    /** JSON provenance needed to finish an interrupted ingest without losing its credits. */
+    val provenance: String? = null,
 )
 
 object JournalKind {
@@ -116,6 +120,7 @@ object JournalKind {
     const val TRASH = "trash"
     const val RESTORE = "restore"
     const val PURGE = "purge"
+    const val INGEST = "ingest"
 }
 
 data class PlaylistSummary(@Embedded val playlist: Playlist, val count: Int)
@@ -210,15 +215,29 @@ interface LibraryDao {
     @Query("SELECT COUNT(*) FROM playlist_entry WHERE playlist_id = :playlistId")
     suspend fun entryCount(playlistId: String): Int
 
+    @Query("SELECT * FROM playlist_entry WHERE song_id IS NULL AND wanted_title IS NOT NULL")
+    suspend fun wantedEntries(): List<PlaylistEntry>
+
+    @Query("UPDATE playlist_entry SET song_id = :songId WHERE id = :entryId")
+    suspend fun setEntrySong(entryId: String, songId: String)
+
     @Query("DELETE FROM playlist_entry WHERE id IN (:ids)") suspend fun deleteEntries(ids: List<String>)
     @Query("UPDATE playlist_entry SET position = :position WHERE id = :id") suspend fun setPosition(id: String, position: Int)
 }
 
 @Database(
     entities = [Song::class, Playlist::class, PlaylistEntry::class, DuplicateDecision::class, ImportJob::class, Journal::class],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class AhoyDb : RoomDatabase() {
     abstract fun dao(): LibraryDao
+
+    companion object {
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE journal ADD COLUMN provenance TEXT")
+            }
+        }
+    }
 }
