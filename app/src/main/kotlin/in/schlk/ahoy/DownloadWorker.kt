@@ -114,7 +114,7 @@ internal suspend fun processDownloadJob(
         if (entryId != null) linkEntry(library, entryId, song.id)
         library.upsert(job.copy(state = "done", songId = song.id, error = null))
         library.duplicates()
-        if (context != null) enrichDownloadedSong(context, library, song.id, job.title, job.artist, job.isrc)
+        if (context != null) enrichDownloadedSong(context, library, song.id, job.title, job.artist, job.isrc, job.remoteId?.takeIf { job.source == DownloadWorker.SOURCE_SPOTIFY })
         return DownloadOutcome.SUCCESS
     } catch (e: CancellationException) {
         throw e

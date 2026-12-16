@@ -2,7 +2,12 @@ package `in`.schlk.ahoy
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class MetadataPickerTest {
     @Test
     fun choicesDropBlanksDuplicatesAndTheCurrentValue() {
@@ -22,5 +27,13 @@ class MetadataPickerTest {
             "Live and Let Die" to "Live and Let Die", // nor is a version word outside a suffix
             "Smells Like Teen Spirit - Butch Vig Mix" to "Smells Like Teen Spirit",
         ).forEach { (raw, expected) -> assertEquals(raw, expected, searchTitle(raw)) }
+    }
+
+    @Test
+    fun officialStudioAlbumBeatsCompilationsAndLiveSets() {
+        // Real MusicBrainz answer (trimmed) for Belinda Carlisle's "Heaven Is a Place on Earth": the studio
+        // album is the sixth recording, behind a compilation, a bootleg DJ mix and two live albums.
+        val raw = javaClass.getResource("/musicbrainz-heaven.json")!!.readText()
+        assertEquals("Heaven on Earth", musicBrainzCandidates(raw, 1).single().album)
     }
 }

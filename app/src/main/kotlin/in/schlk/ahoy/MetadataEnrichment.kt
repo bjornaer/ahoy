@@ -70,10 +70,13 @@ internal suspend fun enrichDownloadedSong(
     wantedTitle: String,
     wantedArtist: String,
     isrc: String?,
+    spotifyTrackUri: String? = null,
 ) = withContext(Dispatchers.IO) {
     val secrets = SecretStore(context, "metadata_credentials")
     var metadata = MetadataCandidate("", wantedTitle, wantedArtist, "")
-    var artworkSaved = false
+    // Spotify's own cover for the exact track beats any search match.
+    var artworkSaved = spotifyTrackUri != null && runCatching { spotifyCover(spotifyTrackUri) }.getOrNull()
+        ?.let { url -> runCatching { saveArtwork(context, songId, url, SPOTIFY_IMAGE_HOSTS) }.getOrDefault(false) } == true
     val query = searchTitle(wantedTitle)
     val providers: List<suspend () -> MetadataCandidate?> = listOf(
         { musicBrainz(query, wantedArtist, isrc, 1).firstOrNull() },
@@ -136,9 +139,13 @@ private suspend fun throttledMusicBrainz(url: String): String {
 
 private suspend fun musicBrainz(title: String, artist: String, isrc: String?, limit: Int): List<MetadataCandidate> {
     val query = if (!isrc.isNullOrBlank()) "isrc:$isrc" else "recording:\"${title.cleanQuery()}\" AND artist:\"${artist.cleanQuery()}\""
-    val raw = musicBrainzJson("https://musicbrainz.org/ws/2/recording/?query=${query.url()}&fmt=json&limit=10")
+    return musicBrainzCandidates(musicBrainzJson("https://musicbrainz.org/ws/2/recording/?query=${query.url()}&fmt=json&limit=25"), limit)
+}
+
+internal fun musicBrainzCandidates(raw: String, limit: Int): List<MetadataCandidate> {
     val recordings = JSONObject(raw).optJSONArray("recordings") ?: return emptyList()
-    // Search relevance often ranks a bootleg live set above the studio album, so studio releases go first.
+    // Search relevance often ranks compilations and live sets above the studio album (and the order shifts
+    // between requests), so 25 are fetched in the one request and official studio releases go first.
     return (0 until recordings.length()).mapNotNull { recordings.optJSONObject(it) }
         .map { it to it.optJSONArray("releases").preferredRelease() }
         .sortedBy { (_, release) -> release.releaseRank() }
@@ -240,6 +247,15 @@ private fun lastFm(secrets: SecretStore, title: String, artist: String): List<Me
         artUrl = art,
         artHosts = setOf("lastfm.freetls.fastly.net"),
     ))
+}
+
+private val SPOTIFY_IMAGE_HOSTS = setOf(".spotifycdn.com", "i.scdn.co")
+
+/** The album cover of a Spotify track from the public oEmbed endpoint, which needs no account. */
+private fun spotifyCover(trackUri: String): String? {
+    val id = Regex("""^spotify:track:([A-Za-z0-9]{22})$""").find(trackUri)?.groupValues?.get(1) ?: return null
+    val raw = getJson("https://open.spotify.com/oembed?url=https://open.spotify.com/track/$id", setOf("open.spotify.com"))
+    return JSONObject(raw).text("thumbnail_url")
 }
 
 private suspend fun saveArtwork(context: Context, songId: String, url: String, hosts: Set<String>): Boolean =
