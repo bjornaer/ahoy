@@ -9,6 +9,7 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -33,7 +34,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import `in`.schlk.ahoy.library.Library
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -312,6 +315,12 @@ internal fun WifiDropPanel(library: Library) {
     var failure by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) { if (!granted && !asked) permission.launch(LOCAL_NETWORK) }
+    // Coming back from app settings, or after switching Wi-Fi in quick settings: both change under us.
+    LifecycleResumeEffect(Unit) {
+        granted = granted || ContextCompat.checkSelfPermission(context, LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED
+        if (address == null) address = wifiAddress(context)
+        onPauseOrDispose { }
+    }
     LaunchedEffect(granted, address, session) {
         stopped = null
         failure = null
@@ -340,11 +349,14 @@ internal fun WifiDropPanel(library: Library) {
             }
             !granted -> {
                 Text(stringResource(R.string.wifi_permission_needed), style = MaterialTheme.typography.titleMedium)
-                // Once denied twice Android stops showing the prompt, so app settings is the way back.
-                OutlinedButton(onClick = { permission.launch(LOCAL_NETWORK) }) { Text(stringResource(R.string.allow)) }
+                // After two denials Android stops showing the prompt and launch() returns "denied" at once
+                // (found on the phone), so the button goes to app settings instead.
+                val activity = LocalActivity.current
                 OutlinedButton(onClick = {
-                    context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
-                }) { Text(stringResource(R.string.open_app_settings)) }
+                    val canAsk = activity == null || ActivityCompat.shouldShowRequestPermissionRationale(activity, LOCAL_NETWORK)
+                    if (canAsk) permission.launch(LOCAL_NETWORK)
+                    else context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+                }) { Text(stringResource(R.string.allow)) }
             }
             failure != null || stopped != null -> {
                 Text(
