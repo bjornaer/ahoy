@@ -5,23 +5,38 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.net.URI
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 
-class SpotifyPlaylistProvider(val auth: SpotifyDeviceAuth) : PlaylistProvider {
+/** Public Spotify embed metadata. Audio is sourced separately from close YouTube matches. */
+class SpotifyPlaylistProvider(
+    private val fetch: (String) -> String = ::fetchSpotifyEmbed,
+) : PlaylistProvider {
     override val id = ProviderId.SPOTIFY
     private val loaded = ConcurrentHashMap<String, List<RemoteTrack>>()
 
     override suspend fun listPlaylists(input: ProviderInput): List<RemotePlaylist> = withContext(Dispatchers.IO) {
         require(input is ProviderInput.Link) { "A Spotify track or playlist URL is required" }
         val uri = spotifyUri(input.url)
-        val value = SpotifySession.call(auth) { SpotifyNative.read(uri) }
-        val tracks = value.getJSONArray("tracks").let { items ->
-            (0 until items.length()).map { index -> remoteTrack(items.getJSONObject(index)) }
+        val kind = uri.substringBeforeLast(':').removePrefix("spotify:")
+        val id = uri.substringAfterLast(':')
+        val root = JSONObject(nextData(fetch("https://open.spotify.com/embed/$kind/$id")))
+        val pageProps = root.getJSONObject("props").getJSONObject("pageProps")
+        if (pageProps.optInt("status", 200) >= 400) throw IOException("Spotify embed returned an error")
+        val entity = pageProps.getJSONObject("state").getJSONObject("data").getJSONObject("entity")
+        val tracks = when (kind) {
+            "track" -> listOf(trackMetadata(entity))
+            "playlist" -> entity.getJSONArray("trackList").let { items ->
+                (0 until items.length()).map { index -> trackMetadata(items.getJSONObject(index)) }
+            }
+            else -> throw IllegalArgumentException("Use a Spotify track or playlist URL")
         }
-        val id = value.getString("remoteId")
-        loaded[id] = tracks
-        listOf(RemotePlaylist(id, value.getString("name"), tracks.size))
+        val remoteId = entity.optString("uri").ifEmpty { uri }
+        loaded[remoteId] = tracks
+        val name = entity.optString("title").ifEmpty { entity.optString("name").ifEmpty { "Spotify" } }
+        listOf(RemotePlaylist(remoteId, name, tracks.size))
     }
 
     override suspend fun readTracks(playlist: RemotePlaylist): Flow<RemoteTrack> = flow {
@@ -30,20 +45,26 @@ class SpotifyPlaylistProvider(val auth: SpotifyDeviceAuth) : PlaylistProvider {
     }
 }
 
-private fun remoteTrack(value: JSONObject) = RemoteTrack(
-    title = value.getString("title"),
-    artists = value.getJSONArray("artists").let { artists -> (0 until artists.length()).map { artists.getString(it) } },
-    album = value.optString("album").ifEmpty { null },
-    durationMs = value.getLong("durationMs"),
-    isrc = value.optString("isrc").ifEmpty { null },
-    remoteId = value.getString("remoteId"),
-    pageUrl = value.getString("pageUrl"),
-)
+private fun trackMetadata(value: JSONObject): RemoteTrack {
+    val uri = value.getString("uri")
+    val artists = value.optJSONArray("artists")?.let { items ->
+        (0 until items.length()).mapNotNull { items.optJSONObject(it)?.optString("name")?.ifEmpty { null } }
+    } ?: listOf(value.optString("subtitle"))
+    return RemoteTrack(
+        title = value.getString("title"),
+        artists = artists.filter { it.isNotBlank() },
+        album = null,
+        durationMs = value.getLong("duration"),
+        isrc = null,
+        remoteId = uri,
+        pageUrl = uri.replace("spotify:track:", "https://open.spotify.com/track/"),
+    )
+}
 
 internal fun spotifyUri(raw: String): String {
     val input = raw.trim()
     Regex("spotify:(track|playlist):([A-Za-z0-9]{22})").matchEntire(input)?.let { return it.value }
-    val url = try { URI(input) } catch (_: Exception) { throw IllegalArgumentException("Invalid Spotify URL") }
+    val url = try { java.net.URI(input) } catch (_: Exception) { throw IllegalArgumentException("Invalid Spotify URL") }
     require(url.scheme == "https" && url.host == "open.spotify.com") { "Use an open.spotify.com track or playlist URL" }
     val parts = url.path.split('/').filter { it.isNotEmpty() }
     val kind = parts.firstOrNull { it == "track" || it == "playlist" }
@@ -51,4 +72,27 @@ internal fun spotifyUri(raw: String): String {
     val id = parts.getOrNull(parts.indexOf(kind) + 1).orEmpty()
     require(id.length == 22 && id.all { it.isLetterOrDigit() }) { "Invalid Spotify ID" }
     return "spotify:$kind:$id"
+}
+
+private fun nextData(html: String): String {
+    val match = Regex("""<script id="__NEXT_DATA__" type="application/json">(.*?)</script>""", RegexOption.DOT_MATCHES_ALL).find(html)
+        ?: throw IOException("Spotify embed metadata was not found")
+    return match.groupValues[1]
+}
+
+private fun fetchSpotifyEmbed(url: String): String {
+    val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+        instanceFollowRedirects = false
+        connectTimeout = 15_000
+        readTimeout = 30_000
+        setRequestProperty("Accept", "text/html")
+    }
+    return try {
+        val status = connection.responseCode
+        if (status in 300..399) throw IOException("Spotify embed redirected unexpectedly")
+        if (status != 200) throw IOException("Spotify embed returned HTTP $status")
+        connection.inputStream.bufferedReader().use { it.readText() }
+    } finally {
+        connection.disconnect()
+    }
 }

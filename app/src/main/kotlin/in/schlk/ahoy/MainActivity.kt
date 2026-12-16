@@ -44,7 +44,6 @@ import `in`.schlk.ahoy.importer.free.InternetArchiveSource
 import `in`.schlk.ahoy.importer.free.JamendoSource
 import `in`.schlk.ahoy.importer.streaming.SecretStore
 import `in`.schlk.ahoy.importer.streaming.SpotifyAudioAcquirer
-import `in`.schlk.ahoy.importer.streaming.SpotifyDeviceAuth
 import `in`.schlk.ahoy.importer.streaming.SpotifyPlaylistProvider
 import `in`.schlk.ahoy.importer.streaming.YouTubeAudioAcquirer
 import `in`.schlk.ahoy.importer.streaming.YouTubePlaylistProvider
@@ -79,11 +78,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) ScanWorker.enqueue(this) // spec: scan when the app opens
         val library = Library.get(this)
-        val spotifyAuth = SpotifyDeviceAuth(this)
-        val spotifyProvider = SpotifyPlaylistProvider(spotifyAuth)
-        val spotifyAcquirer = SpotifyAudioAcquirer(spotifyAuth)
         val youtubeProvider = YouTubePlaylistProvider(this)
         val youtubeAcquirer = YouTubeAudioAcquirer(this)
+        val spotifyProvider = SpotifyPlaylistProvider()
+        val spotifyAcquirer = SpotifyAudioAcquirer(youtubeProvider, youtubeAcquirer)
         val jamendoSecrets = SecretStore(this, "jamendo_credentials")
         val freeSources = listOf(
             InternetArchiveSource(),
@@ -147,6 +145,7 @@ class MainActivity : ComponentActivity() {
                                                 else -> null
                                             },
                                             youtubeAcquirer = youtubeAcquirer,
+                                            spotifyAcquirer = spotifyAcquirer,
                                         )
                                         Screen.FREE_MUSIC -> FreeMusicScreen(
                                             library,

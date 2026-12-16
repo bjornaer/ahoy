@@ -17,7 +17,7 @@ internal object YouTubeEngine {
     @Volatile private var initialized = false
 
     @Synchronized
-    private fun init(context: Context) {
+    fun init(context: Context) {
         if (!initialized) {
             YoutubeDL.getInstance().init(context.applicationContext)
             initialized = true
@@ -84,6 +84,20 @@ class YouTubePlaylistProvider(private val context: Context) : PlaylistProvider {
         loaded[id] = tracks
         val name = value.optString("title").ifEmpty { if (entries == null) "YouTube" else "YouTube playlist" }
         listOf(RemotePlaylist(id, name, tracks.size))
+    }
+
+    suspend fun search(query: String, count: Int = 5): List<RemoteTrack> = withContext(Dispatchers.IO) {
+        require(query.isNotBlank()) { "Empty YouTube search" }
+        YouTubeEngine.init(context)
+        val request = YoutubeDLRequest("ytsearch${count.coerceIn(1, 10)}:$query")
+            .addOption("--dump-single-json")
+            .addOption("--flat-playlist")
+            .addOption("--skip-download")
+            .addOption("--no-playlist")
+            .addOption("--no-warnings")
+        val value = JSONObject(YoutubeDL.getInstance().execute(request).out)
+        val entries = value.optJSONArray("entries") ?: return@withContext emptyList()
+        (0 until entries.length()).mapNotNull { index -> remoteTrack(entries.optJSONObject(index)) }
     }
 
     override suspend fun readTracks(playlist: RemotePlaylist): Flow<RemoteTrack> = flow {

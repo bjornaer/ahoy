@@ -1,5 +1,6 @@
 package `in`.schlk.ahoy
 
+import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -55,8 +56,9 @@ import `in`.schlk.ahoy.importer.streaming.ProviderInput
 import `in`.schlk.ahoy.importer.streaming.RemotePlaylist
 import `in`.schlk.ahoy.importer.streaming.RemoteTrack
 import `in`.schlk.ahoy.importer.streaming.SpotifyExportProvider
-import `in`.schlk.ahoy.importer.streaming.SpotifyPlaylistProvider
+import `in`.schlk.ahoy.importer.streaming.SpotifyAudioAcquirer
 import `in`.schlk.ahoy.importer.streaming.YouTubeAudioAcquirer
+import `in`.schlk.ahoy.library.DownloadJob
 import `in`.schlk.ahoy.library.Library
 import `in`.schlk.ahoy.library.LibraryException
 import `in`.schlk.ahoy.library.Match
@@ -68,6 +70,7 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.UUID
 
 private enum class ImportStep { INPUT, PLAYLISTS, SUMMARY }
 
@@ -88,6 +91,7 @@ fun StreamingImportScreen(
     openPlaylist: (String) -> Unit,
     urlProvider: PlaylistProvider? = null,
     youtubeAcquirer: YouTubeAudioAcquirer? = null,
+    spotifyAcquirer: SpotifyAudioAcquirer? = null,
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -177,9 +181,6 @@ fun StreamingImportScreen(
             }
             when (step) {
                 ImportStep.INPUT -> Column(Modifier.padding(16.dp)) {
-                    if (service == ImportService.SPOTIFY && urlProvider is SpotifyPlaylistProvider) {
-                        SpotifyPairingCard(urlProvider.auth)
-                    }
                     if (service != ImportService.FILE) {
                         OutlinedTextField(
                             value = link,
@@ -252,10 +253,15 @@ fun StreamingImportScreen(
                     }
                 }
                 ImportStep.SUMMARY -> LazyColumn(Modifier.fillMaxSize()) {
+                    val standalone = drafts.size == 1 && drafts[0].tracks.size == 1 && when (service) {
+                        ImportService.YOUTUBE -> youtubeAcquirer != null
+                        ImportService.SPOTIFY -> spotifyAcquirer != null
+                        else -> false
+                    }
                     drafts.forEachIndexed { draftIndex, draft ->
                         item(key = "name-${draft.remote.remoteId}") {
                             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                                OutlinedTextField(
+                                if (!standalone) OutlinedTextField(
                                     value = draft.name,
                                     onValueChange = { name ->
                                         drafts = drafts.mapIndexed { i, value -> if (i == draftIndex) value.copy(name = name, mergeInto = null) else value }
@@ -265,7 +271,7 @@ fun StreamingImportScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                                 val existing = existingPlaylists.firstOrNull { it.playlist.name.equals(draft.name.trim(), true) }
-                                if (existing != null) {
+                                if (!standalone && existing != null) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Checkbox(
                                             checked = draft.mergeInto == existing.playlist.id,
@@ -317,12 +323,19 @@ fun StreamingImportScreen(
                                     error = null
                                     try {
                                         var firstId: String? = null
-                                        val directDownload = service == ImportService.YOUTUBE && youtubeAcquirer != null
+                                        val directAcquirer = when (service) {
+                                            ImportService.YOUTUBE -> youtubeAcquirer
+                                            ImportService.SPOTIFY -> spotifyAcquirer
+                                            else -> null
+                                        }
+                                        val directDownload = directAcquirer != null
                                         val total = if (directDownload) drafts.sumOf { draft -> draft.tracks.count { it.match.status == Match.Status.MISSING || (it.match.status == Match.Status.UNCERTAIN && !it.accepted) } } else 0
                                         var processed = 0
                                         var downloaded = 0
                                         var failed = 0
                                         var lastFailure = ""
+                                        val failureMessages = mutableMapOf<WantedTrack, String>()
+                                        val standalone = directDownload && drafts.size == 1 && drafts[0].tracks.size == 1
                                         for (draft in drafts) {
                                             val tracks = draft.tracks.map { track ->
                                                 var songId = when (track.match.status) {
@@ -334,10 +347,10 @@ fun StreamingImportScreen(
                                                     processed++
                                                     downloadProgress = resources.getString(R.string.download_progress, processed, total)
                                                     try {
-                                                        when (val result = youtubeAcquirer!!.acquire(track.wanted.remoteForDownload(), library.root.incoming)) {
+                                                        when (val result = directAcquirer!!.acquire(track.wanted.remoteForDownload(), library.root.incoming)) {
                                                             is Acquired.Saved -> {
                                                                 val song = library.ingest(result.file, Provenance(
-                                                                    source = "youtube",
+                                                                    source = service.name.lowercase(),
                                                                     sourceUrl = track.wanted.pageUrl,
                                                                     licenceUrl = null,
                                                                     credit = track.wanted.artist,
@@ -349,23 +362,53 @@ fun StreamingImportScreen(
                                                             is Acquired.Unavailable -> {
                                                                 failed++
                                                                 lastFailure = result.message
+                                                                failureMessages[track.wanted] = result.message
                                                             }
                                                         }
                                                     } catch (e: Exception) {
                                                         failed++
                                                         lastFailure = e.message.orEmpty()
+                                                        failureMessages[track.wanted] = lastFailure
                                                     }
                                                 }
                                                 track.wanted to songId
                                             }
-                                            val id = library.importPlaylist(draft.name, tracks, draft.mergeInto)
-                                            if (firstId == null) firstId = id
+                                            if (!standalone) {
+                                                val id = library.importPlaylist(draft.name, tracks, draft.mergeInto)
+                                                if (firstId == null) firstId = id
+                                                if (directDownload && failureMessages.isNotEmpty()) {
+                                                    val entryIds = library.entriesNow(id).map { it.id }
+                                                    draft.tracks.forEachIndexed { index, track ->
+                                                        failureMessages[track.wanted]?.let { message ->
+                                                            library.upsert(DownloadJob(
+                                                                id = UUID.randomUUID().toString(),
+                                                                source = service.name.lowercase(),
+                                                                url = track.wanted.pageUrl.orEmpty(),
+                                                                allowedHosts = "",
+                                                                format = "m4a",
+                                                                title = track.wanted.title,
+                                                                artist = track.wanted.artist,
+                                                                album = track.wanted.album,
+                                                                durationMs = track.wanted.durationMs,
+                                                                pageUrl = track.wanted.pageUrl,
+                                                                credit = track.wanted.artist,
+                                                                entryId = entryIds.getOrNull(index),
+                                                                state = "failed",
+                                                                error = message,
+                                                                createdAt = System.currentTimeMillis(),
+                                                            ))
+                                                        }
+                                                    }
+                                                }
+                                        }
                                         }
                                         if (directDownload) {
+                                            library.duplicates() // duplicate review lives on Songs, not in a standalone playlist
+                                            if (lastFailure.isNotEmpty()) Log.e("StreamingImport", "Direct download failed: $lastFailure")
                                             Toast.makeText(context, resources.getString(R.string.youtube_download_result, downloaded, failed, lastFailure), Toast.LENGTH_LONG).show()
                                         }
                                         downloadProgress = null
-                                        firstId?.let(openPlaylist)
+                                        if (standalone) back() else firstId?.let(openPlaylist)
                                     } catch (e: LibraryException) {
                                         error = problemText(e.problem)
                                     } catch (_: Exception) {
@@ -377,7 +420,7 @@ fun StreamingImportScreen(
                                 }
                             },
                             modifier = Modifier.fillMaxWidth().padding(16.dp),
-                        ) { Text(stringResource(if (service == ImportService.YOUTUBE) R.string.download else R.string.create_playlists)) }
+                        ) { Text(stringResource(if (service == ImportService.YOUTUBE || service == ImportService.SPOTIFY) R.string.download else R.string.create_playlists)) }
                     }
                 }
             }

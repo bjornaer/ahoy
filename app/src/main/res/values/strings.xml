@@ -156,4 +156,7 @@
     <string name="audiodb_api_key">TheAudioDB API key</string>
     <string name="get_lastfm_key">Get Last.fm API key</string>
     <string name="lastfm_api_key">Last.fm API key</string>
+    <string name="pair_with_connect">Pair with Spotify Connect</string>
+    <string name="zeroconf_instructions">On the same Wi-Fi network, open Spotify on your other device and choose Ahoy from its available devices.</string>
+    <string name="zeroconf_permission">Local network access is required for Spotify Connect pairing.</string>
 </resources>

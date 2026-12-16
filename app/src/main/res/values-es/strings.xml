@@ -154,4 +154,7 @@
     <string name="audiodb_api_key">Clave de API de TheAudioDB</string>
     <string name="get_lastfm_key">Obtener clave de Last.fm</string>
     <string name="lastfm_api_key">Clave de API de Last.fm</string>
+    <string name="pair_with_connect">Vincular con Spotify Connect</string>
+    <string name="zeroconf_instructions">En la misma red Wi-Fi, abre Spotify en tu otro dispositivo y elige Ahoy en los dispositivos disponibles.</string>
+    <string name="zeroconf_permission">Se necesita acceso a la red local para vincular con Spotify Connect.</string>
 </resources>
