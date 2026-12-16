@@ -162,6 +162,9 @@ data class EntryWithSong(
     @Relation(parentColumn = "song_id", entityColumn = "id") val song: Song?,
 )
 
+/** A playlist entry's download job without its byte counts, which change every second while it runs. */
+data class EntryDownloadState(val id: String, val entryId: String, val state: String, val error: String?)
+
 @Dao
 interface LibraryDao {
     @Query("SELECT * FROM song WHERE state != 'trashed' ORDER BY title COLLATE NOCASE")
@@ -221,6 +224,12 @@ interface LibraryDao {
 
     @Query("SELECT * FROM download_job WHERE id = :id")
     suspend fun downloadJob(id: String): DownloadJob?
+
+    @Query("SELECT COUNT(*) FROM download_job WHERE state IN ('queued', 'running')")
+    fun activeDownloadCount(): Flow<Int>
+
+    @Query("SELECT id, entry_id AS entryId, state, error FROM download_job WHERE entry_id IN (SELECT id FROM playlist_entry WHERE playlist_id = :playlistId) ORDER BY created_at")
+    fun entryDownloadStates(playlistId: String): Flow<List<EntryDownloadState>>
 
     @Query("SELECT * FROM download_job WHERE state IN ('queued', 'running') ORDER BY created_at")
     suspend fun pendingDownloads(): List<DownloadJob>

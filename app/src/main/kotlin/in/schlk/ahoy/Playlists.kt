@@ -213,7 +213,7 @@ fun PlaylistScreen(
     val playlists by library.playlists.collectAsStateWithLifecycle(emptyList())
     val name = playlists.firstOrNull { it.playlist.id == playlistId }?.playlist?.name.orEmpty()
     val stored by remember(playlistId) { library.entries(playlistId) }.collectAsStateWithLifecycle(emptyList())
-    val downloadJobs by library.downloads.collectAsStateWithLifecycle(emptyList())
+    val downloadJobs by remember(playlistId) { library.entryDownloadStates(playlistId) }.collectAsStateWithLifecycle(emptyList())
     // Local copy so a drag moves rows instantly; the database catches up on drop and re-emits the same order.
     var rows by remember(stored) { mutableStateOf(stored) }
     val scope = rememberCoroutineScope()
@@ -243,7 +243,7 @@ fun PlaylistScreen(
     // Runs in the download queue, so it keeps going after the user leaves this playlist.
     fun queueEntryDownload(row: EntryWithSong, source: String) = withNotification {
         scope.launch {
-            val failed = downloadJobs.lastOrNull { it.entryId == row.entry.id && it.state == "failed" }
+            val failed = downloadJobs.lastOrNull { it.entryId == row.entry.id && it.state == "failed" }?.let { library.downloadJob(it.id) }
             if (failed != null) {
                 retryDownloads(context, library, listOf(failed))
             } else {
@@ -299,7 +299,7 @@ fun PlaylistScreen(
                     val song = row.song
                     val missing = !row.playable()
                     val jobError = downloadJobs.lastOrNull { it.entryId == row.entry.id && it.state == "failed" }?.error
-                    val jobActive = downloadJobs.any { it.entryId == row.entry.id && it.isActive() }
+                    val jobActive = downloadJobs.any { it.entryId == row.entry.id && (it.state == "queued" || it.state == "running") }
                     var entryMenu by remember(row.entry.id) { mutableStateOf(false) }
                     Surface(color = if (dragging) MaterialTheme.colorScheme.surface else Color.Transparent, shadowElevation = if (dragging) 6.dp else 0.dp) {
                         Column {

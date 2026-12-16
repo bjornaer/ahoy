@@ -114,8 +114,7 @@ class MainActivity : ComponentActivity() {
                         var importReturn by rememberSaveable { mutableStateOf(Screen.SONGS) }
                         var freeQuery by rememberSaveable { mutableStateOf("") }
                         var freeEntryId by rememberSaveable { mutableStateOf<String?>(null) }
-                        val downloads by library.downloads.collectAsStateWithLifecycle(emptyList())
-                        val activeDownloads = downloads.count { it.isActive() }
+                        val activeDownloads by library.activeDownloadCount.collectAsStateWithLifecycle(0)
                         LaunchedEffect(openDownloads) {
                             if (openDownloads) {
                                 screen = Screen.DOWNLOADS

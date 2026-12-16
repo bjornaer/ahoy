@@ -5,6 +5,7 @@ import android.media.MediaScannerConnection
 import androidx.room.Room
 import androidx.room.withTransaction
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -51,6 +52,11 @@ class Library(
     val trashed = dao.trashed()
     val playlists = dao.playlistSummaries()
     val downloads = dao.downloads()
+
+    // The download worker writes progress every second, which re-runs every query on download_job.
+    // These two only change when a job changes state, so distinctUntilChanged spares their screens a redraw a second.
+    val activeDownloadCount = dao.activeDownloadCount().distinctUntilChanged()
+    fun entryDownloadStates(playlistId: String) = dao.entryDownloadStates(playlistId).distinctUntilChanged()
 
     fun entries(playlistId: String) = dao.entriesWithSongs(playlistId)
 
