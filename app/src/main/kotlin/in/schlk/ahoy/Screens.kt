@@ -170,6 +170,8 @@ fun SongsScreen(
                         IconButton(onClick = { selected = emptyList() }) { Icon(Icons.Default.Close, stringResource(R.string.clear_selection)) }
                     },
                     actions = {
+                        // Selects what the search shows, so "search, select all, delete" clears a batch in three taps.
+                        if (selected.size < shown.size) TextButton(onClick = { selected = shown.map { it.id } }) { Text(stringResource(R.string.select_all)) }
                         IconButton(onClick = { adding = selected; selected = emptyList() }) { Icon(Icons.Default.Add, stringResource(R.string.add_to_playlist)) }
                         IconButton(onClick = { askTrash(selected) }) { Icon(Icons.Default.Delete, stringResource(R.string.delete)) }
                     },
