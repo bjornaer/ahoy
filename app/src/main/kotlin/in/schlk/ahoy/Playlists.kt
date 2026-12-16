@@ -1,8 +1,5 @@
 package `in`.schlk.ahoy
 
-import android.Manifest
-import android.content.pm.PackageManager
-import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -51,19 +48,13 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.schlk.ahoy.library.EntryWithSong
 import `in`.schlk.ahoy.library.Library
 import `in`.schlk.ahoy.library.LibraryException
-import `in`.schlk.ahoy.importer.streaming.Acquired
-import `in`.schlk.ahoy.importer.streaming.AudioAcquirer
-import `in`.schlk.ahoy.importer.streaming.RemoteTrack
-import `in`.schlk.ahoy.importer.streaming.SpotifyAudioAcquirer
-import `in`.schlk.ahoy.importer.streaming.YouTubeAudioAcquirer
 import `in`.schlk.ahoy.library.PlaylistSummary
-import `in`.schlk.ahoy.library.Provenance
 import `in`.schlk.ahoy.library.SongState
+import `in`.schlk.ahoy.library.WantedTrack
 import kotlinx.coroutines.launch
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
@@ -214,12 +205,9 @@ fun PlaylistScreen(
     play: (ids: List<String>, index: Int) -> Unit,
     back: () -> Unit,
     addFromComputer: () -> Unit,
-    spotifyAcquirer: SpotifyAudioAcquirer,
-    youtubeAcquirer: YouTubeAudioAcquirer,
     searchFreeMusic: (entryId: String, query: String) -> Unit,
 ) {
     val context = LocalContext.current
-    val fileError = stringResource(R.string.error_FILE_OPERATION_FAILED)
     val playlists by library.playlists.collectAsStateWithLifecycle(emptyList())
     val name = playlists.firstOrNull { it.playlist.id == playlistId }?.playlist?.name.orEmpty()
     val stored by remember(playlistId) { library.entries(playlistId) }.collectAsStateWithLifecycle(emptyList())
@@ -248,55 +236,29 @@ fun PlaylistScreen(
         }
     }
 
-    var downloadingEntry by remember { mutableStateOf<String?>(null) }
-    var pendingDownload by remember { mutableStateOf<Pair<EntryWithSong, AudioAcquirer>?>(null) }
+    val withNotification = rememberNotificationGate()
 
-    fun downloadRemote(row: EntryWithSong, acquirer: AudioAcquirer) {
+    // Runs in the download queue, so it keeps going after the user leaves this playlist.
+    fun queueEntryDownload(row: EntryWithSong, source: String) = withNotification {
         scope.launch {
-            downloadingEntry = row.entry.id
-            try {
-                val remote = RemoteTrack(
-                    title = row.entry.wantedTitle.orEmpty(),
-                    artists = row.entry.wantedArtist.orEmpty().split(", ").filter { it.isNotBlank() },
-                    album = row.entry.wantedAlbum,
-                    durationMs = row.entry.wantedDurationMs,
-                    isrc = row.entry.wantedIsrc,
-                    remoteId = row.entry.wantedRemoteId,
-                    pageUrl = row.entry.wantedPageUrl,
+            val failed = downloadJobs.lastOrNull { it.entryId == row.entry.id && it.state == "failed" }
+            if (failed != null) {
+                retryDownload(context, library, failed)
+            } else {
+                val entry = row.entry
+                val wanted = WantedTrack(
+                    title = entry.wantedTitle.orEmpty(),
+                    artist = entry.wantedArtist.orEmpty(),
+                    album = entry.wantedAlbum,
+                    durationMs = entry.wantedDurationMs,
+                    isrc = entry.wantedIsrc,
+                    source = entry.wantedSource,
+                    remoteId = entry.wantedRemoteId,
+                    pageUrl = entry.wantedPageUrl,
                 )
-                when (val result = acquirer.acquire(remote, library.root.incoming)) {
-                    is Acquired.Saved -> {
-                        val song = library.ingest(result.file, Provenance(
-                            source = acquirer.id.name.lowercase(),
-                            sourceUrl = row.entry.wantedPageUrl,
-                            licenceUrl = null,
-                            credit = row.entry.wantedArtist,
-                        ))
-                        library.assignSong(row.entry.id, song.id)
-                        enrichDownloadedSong(context, library, song.id, remote.title, remote.artists.joinToString(", "), remote.isrc)
-                        Toast.makeText(context, R.string.song_added, Toast.LENGTH_SHORT).show()
-                    }
-                    is Acquired.Unavailable -> Toast.makeText(context, result.message, Toast.LENGTH_LONG).show()
-                }
-            } catch (e: Exception) {
-                Toast.makeText(context, e.message ?: fileError, Toast.LENGTH_LONG).show()
-            } finally {
-                downloadingEntry = null
+                queueStreamingDownload(library, source, wanted, entry.id)
+                DownloadWorker.enqueue(context)
             }
-        }
-    }
-
-    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        pendingDownload?.let { (row, acquirer) -> downloadRemote(row, acquirer) }
-        pendingDownload = null
-    }
-
-    fun requestRemoteDownload(row: EntryWithSong, acquirer: AudioAcquirer) {
-        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            pendingDownload = row to acquirer
-            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else {
-            downloadRemote(row, acquirer)
         }
     }
 
@@ -321,7 +283,7 @@ fun PlaylistScreen(
                     val song = row.song
                     val missing = !row.playable()
                     val jobError = downloadJobs.lastOrNull { it.entryId == row.entry.id && it.state == "failed" }?.error
-                    val jobActive = downloadJobs.any { it.entryId == row.entry.id && it.state in setOf("queued", "running") }
+                    val jobActive = downloadJobs.any { it.entryId == row.entry.id && it.isActive() }
                     var entryMenu by remember(row.entry.id) { mutableStateOf(false) }
                     Surface(color = if (dragging) MaterialTheme.colorScheme.surface else Color.Transparent, shadowElevation = if (dragging) 6.dp else 0.dp) {
                         Column {
@@ -340,8 +302,8 @@ fun PlaylistScreen(
                                 supportingContent = {
                                     val artist = (song?.artist ?: row.entry.wantedArtist).orEmpty().ifEmpty { stringResource(R.string.unknown_artist) }
                                     Text(when {
+                                        jobActive -> stringResource(R.string.downloading)
                                         jobError != null -> jobError
-                                        downloadingEntry == row.entry.id || jobActive -> stringResource(R.string.downloading)
                                         missing -> "${stringResource(R.string.missing)} · $artist"
                                         else -> "$artist · ${formatDuration(song!!.durationMs)}"
                                     }, maxLines = 1)
@@ -354,15 +316,15 @@ fun PlaylistScreen(
                                                 if (row.entry.wantedSource == "SPOTIFY" && !row.entry.wantedRemoteId.isNullOrEmpty()) {
                                                     DropdownMenuItem(
                                                         text = { Text(stringResource(R.string.download_from_spotify)) },
-                                                        enabled = downloadingEntry == null,
-                                                        onClick = { entryMenu = false; requestRemoteDownload(row, spotifyAcquirer) },
+                                                        enabled = !jobActive,
+                                                        onClick = { entryMenu = false; queueEntryDownload(row, DownloadWorker.SOURCE_SPOTIFY) },
                                                     )
                                                 }
                                                 if (row.entry.wantedSource == "YOUTUBE" && !row.entry.wantedRemoteId.isNullOrEmpty()) {
                                                     DropdownMenuItem(
                                                         text = { Text(stringResource(R.string.download_from_youtube)) },
-                                                        enabled = downloadingEntry == null,
-                                                        onClick = { entryMenu = false; requestRemoteDownload(row, youtubeAcquirer) },
+                                                        enabled = !jobActive,
+                                                        onClick = { entryMenu = false; queueEntryDownload(row, DownloadWorker.SOURCE_YOUTUBE) },
                                                     )
                                                 }
                                                 DropdownMenuItem(text = { Text(stringResource(R.string.add_from_this_phone)) }, onClick = {

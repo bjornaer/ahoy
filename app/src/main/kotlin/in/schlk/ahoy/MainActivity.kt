@@ -22,6 +22,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.background
 import androidx.activity.SystemBarStyle
 import android.content.res.Configuration
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -29,7 +31,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -43,21 +47,21 @@ import com.google.common.util.concurrent.ListenableFuture
 import `in`.schlk.ahoy.importer.free.InternetArchiveSource
 import `in`.schlk.ahoy.importer.free.JamendoSource
 import `in`.schlk.ahoy.importer.streaming.SecretStore
-import `in`.schlk.ahoy.importer.streaming.SpotifyAudioAcquirer
 import `in`.schlk.ahoy.importer.streaming.SpotifyPlaylistProvider
-import `in`.schlk.ahoy.importer.streaming.YouTubeAudioAcquirer
 import `in`.schlk.ahoy.importer.streaming.YouTubePlaylistProvider
 import `in`.schlk.ahoy.library.Library
 import `in`.schlk.ahoy.library.ScanWorker
 import `in`.schlk.ahoy.player.PlaybackService
 import java.io.File
 
-enum class Screen { SONGS, SETTINGS, TRASH, CREDITS, PLAYLISTS, PLAYLIST, NOW_PLAYING, IMPORT, STREAM_IMPORT, FREE_MUSIC, DUPLICATES }
+enum class Screen { SONGS, SETTINGS, TRASH, CREDITS, PLAYLISTS, PLAYLIST, NOW_PLAYING, IMPORT, STREAM_IMPORT, FREE_MUSIC, DUPLICATES, DOWNLOADS }
 
 class MainActivity : ComponentActivity() {
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller by mutableStateOf<MediaController?>(null)
     private var sharedAudio by mutableStateOf<List<Uri>>(emptyList())
+    // Set by a tap on the download notification; the UI moves to the Downloads tab and clears it.
+    private var openDownloads by mutableStateOf(false)
 
     // The service skips the song; this only tells the user which one.
     private val errorToast = object : Player.Listener {
@@ -76,12 +80,14 @@ class MainActivity : ComponentActivity() {
         val barStyle = if (dark) SystemBarStyle.dark(transparent) else SystemBarStyle.light(transparent, transparent)
         enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) ScanWorker.enqueue(this) // spec: scan when the app opens
+        if (savedInstanceState == null) {
+            ScanWorker.enqueue(this) // spec: scan when the app opens
+            DownloadWorker.enqueue(this) // picks up jobs left queued when the process was killed
+            openDownloads = intent.action == ACTION_OPEN_DOWNLOADS
+        }
         val library = Library.get(this)
         val youtubeProvider = YouTubePlaylistProvider(this)
-        val youtubeAcquirer = YouTubeAudioAcquirer(this)
         val spotifyProvider = SpotifyPlaylistProvider()
-        val spotifyAcquirer = SpotifyAudioAcquirer(youtubeProvider, youtubeAcquirer)
         val jamendoSecrets = SecretStore(this, "jamendo_credentials")
         val freeSources = listOf(
             InternetArchiveSource(),
@@ -108,6 +114,14 @@ class MainActivity : ComponentActivity() {
                         var importReturn by rememberSaveable { mutableStateOf(Screen.SONGS) }
                         var freeQuery by rememberSaveable { mutableStateOf("") }
                         var freeEntryId by rememberSaveable { mutableStateOf<String?>(null) }
+                        val downloads by library.downloads.collectAsStateWithLifecycle(emptyList())
+                        val activeDownloads = downloads.count { it.isActive() }
+                        LaunchedEffect(openDownloads) {
+                            if (openDownloads) {
+                                screen = Screen.DOWNLOADS
+                                openDownloads = false
+                            }
+                        }
                         BackHandler(enabled = screen != Screen.SONGS) {
                             screen = when (screen) {
                                 Screen.TRASH, Screen.CREDITS -> Screen.SETTINGS
@@ -144,8 +158,6 @@ class MainActivity : ComponentActivity() {
                                                 ImportService.YOUTUBE -> youtubeProvider
                                                 else -> null
                                             },
-                                            youtubeAcquirer = youtubeAcquirer,
-                                            spotifyAcquirer = spotifyAcquirer,
                                         )
                                         Screen.FREE_MUSIC -> FreeMusicScreen(
                                             library,
@@ -155,6 +167,7 @@ class MainActivity : ComponentActivity() {
                                             back = { screen = if (freeEntryId != null) Screen.PLAYLIST else Screen.SONGS },
                                             openPlaylist = { playlistId = it; screen = Screen.PLAYLIST },
                                         )
+                                        Screen.DOWNLOADS -> DownloadsScreen(library)
                                         Screen.DUPLICATES -> DuplicatesScreen(library, play, back = { screen = Screen.SONGS })
                                         Screen.TRASH -> TrashScreen(library, back = { screen = Screen.SETTINGS })
                                         Screen.CREDITS -> CreditsScreen(library, back = { screen = Screen.SETTINGS })
@@ -165,8 +178,6 @@ class MainActivity : ComponentActivity() {
                                             play,
                                             back = { screen = Screen.PLAYLISTS },
                                             addFromComputer = { importReturn = Screen.PLAYLIST; screen = Screen.IMPORT },
-                                            spotifyAcquirer = spotifyAcquirer,
-                                            youtubeAcquirer = youtubeAcquirer,
                                             searchFreeMusic = { entryId, query ->
                                                 freeEntryId = entryId
                                                 freeQuery = query
@@ -200,6 +211,16 @@ class MainActivity : ComponentActivity() {
                                         icon = { Icon(Icons.AutoMirrored.Filled.List, null) },
                                         label = { Text(stringResource(R.string.playlists)) },
                                     )
+                                    NavigationBarItem(
+                                        selected = screen == Screen.DOWNLOADS,
+                                        onClick = { screen = Screen.DOWNLOADS },
+                                        icon = {
+                                            BadgedBox(badge = { if (activeDownloads > 0) Badge { Text("$activeDownloads") } }) {
+                                                Icon(painterResource(R.drawable.ic_download), null)
+                                            }
+                                        },
+                                        label = { Text(stringResource(R.string.downloads)) },
+                                    )
                                 }
                             }
                     }
@@ -213,6 +234,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         consumeAudioIntent(intent)
+        if (intent.action == ACTION_OPEN_DOWNLOADS) openDownloads = true
     }
 
     @Suppress("DEPRECATION")
@@ -247,5 +269,9 @@ class MainActivity : ComponentActivity() {
         controllerFuture = null
         controller = null
         super.onStop()
+    }
+
+    companion object {
+        const val ACTION_OPEN_DOWNLOADS = "in.schlk.ahoy.OPEN_DOWNLOADS"
     }
 }

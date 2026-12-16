@@ -59,6 +59,9 @@ class Library(
     suspend fun upsert(job: DownloadJob) = dao.upsert(job)
     suspend fun pendingDownloads() = dao.pendingDownloads()
     suspend fun requeueRunningDownloads() = dao.requeueRunningDownloads()
+    suspend fun setDownloadProgress(id: String, done: Long, total: Long?) = dao.setDownloadProgress(id, done, total)
+    suspend fun deleteDownload(id: String) = dao.deleteDownload(id)
+    suspend fun clearFinishedDownloads() = dao.clearFinishedDownloads()
     suspend fun songByFileName(name: String) = dao.songByName(name)
 
     suspend fun playlistNamesUsing(songId: String) = dao.playlistNamesUsing(songId)
@@ -515,7 +518,7 @@ class Library(
 
         private fun create(app: Context) = Library(
             db = Room.databaseBuilder(app, AhoyDb::class.java, "ahoy.db")
-                .addMigrations(AhoyDb.MIGRATION_1_2, AhoyDb.MIGRATION_2_3, AhoyDb.MIGRATION_3_4)
+                .addMigrations(AhoyDb.MIGRATION_1_2, AhoyDb.MIGRATION_2_3, AhoyDb.MIGRATION_3_4, AhoyDb.MIGRATION_4_5)
                 .build(),
             root = MediaDirsRoot(app),
             readTags = ::readTags,

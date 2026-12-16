@@ -75,4 +75,24 @@ class MigrationTest {
         }
         context.deleteDatabase(name)
     }
+
+    @Test fun downloadJobsGainRemoteIdAndIsrcAtVersionFive() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val name = "migration-download-remote-test"
+        context.deleteDatabase(name)
+        helper.createDatabase(name, 4).apply {
+            execSQL("INSERT INTO download_job (id, source, url, allowed_hosts, format, title, artist, state, bytes_done, created_at) VALUES ('j', 'archive', 'https://archive.org/file', 'archive.org', 'mp3', 'Title', 'Artist', 'queued', 0, 1)")
+            close()
+        }
+        helper.runMigrationsAndValidate(name, 5, true, AhoyDb.MIGRATION_4_5).apply {
+            query("SELECT title, remote_id, isrc FROM download_job WHERE id = 'j'").use {
+                it.moveToFirst()
+                assertEquals("Title", it.getString(0))
+                assertNull(it.getString(1))
+                assertNull(it.getString(2))
+            }
+            close()
+        }
+        context.deleteDatabase(name)
+    }
 }

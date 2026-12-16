@@ -130,8 +130,6 @@
     <string name="downloading">Descargando…</string>
     <string name="download_from_youtube">Descargar desde YouTube</string>
     <string name="download">Descargar</string>
-    <string name="download_progress">Descargando %1$d de %2$d…</string>
-    <string name="youtube_download_result">%1$d descargadas · %2$d fallidas. %3$s</string>
     <string name="jamendo_client_id">ID de cliente de Jamendo</string>
     <string name="save">Guardar</string>
     <string name="allow_mobile_data">Permitir descargas con datos móviles</string>
@@ -157,4 +155,21 @@
     <string name="pair_with_connect">Vincular con Spotify Connect</string>
     <string name="zeroconf_instructions">En la misma red Wi-Fi, abre Spotify en tu otro dispositivo y elige Ahoy en los dispositivos disponibles.</string>
     <string name="zeroconf_permission">Se necesita acceso a la red local para vincular con Spotify Connect.</string>
+    <string name="downloads">Descargas</string>
+    <string name="downloads_active">En curso</string>
+    <string name="downloads_failed">Fallidas</string>
+    <string name="downloads_finished">Terminadas</string>
+    <string name="clear_finished">Borrar terminadas</string>
+    <string name="no_downloads">Nada descargándose. Las canciones que descargues de Spotify, YouTube o música libre aparecen aquí y siguen descargándose aunque salgas de esta pantalla.</string>
+    <string name="download_waiting">Esperando su turno o una red</string>
+    <string name="download_retrying">Se reintentará: %1$s</string>
+    <string name="download_failed">La descarga falló</string>
+    <string name="downloaded">Descargada</string>
+    <string name="retry">Reintentar</string>
+    <string name="remove">Quitar</string>
+    <string name="cancel_download">Cancelar descarga</string>
+    <string name="notification_downloads_title">Descargas de Ahoy</string>
+    <string name="notification_preparing">Preparando descargas</string>
+    <string name="notification_active">Descargando: %1$d</string>
+    <string name="notification_progress">Descargando: %1$d · %2$d de %3$d MB</string>
 </resources>

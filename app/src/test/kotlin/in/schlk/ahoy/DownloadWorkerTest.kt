@@ -3,6 +3,10 @@ package `in`.schlk.ahoy
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import `in`.schlk.ahoy.downloader.DownloadException
+import `in`.schlk.ahoy.importer.streaming.Acquired
+import `in`.schlk.ahoy.importer.streaming.AudioAcquirer
+import `in`.schlk.ahoy.importer.streaming.ProviderId
+import `in`.schlk.ahoy.importer.streaming.RemoteTrack
 import `in`.schlk.ahoy.library.AhoyDb
 import `in`.schlk.ahoy.library.DownloadJob
 import `in`.schlk.ahoy.library.Library
@@ -47,6 +51,7 @@ class DownloadWorkerTest {
     @Test fun successIsLinkedAndReprocessingDoesNotDuplicate() = runBlocking {
         val playlist = library.importPlaylist("Mix", listOf(WantedTrack("Title", "Artist", null, null, null) to null), null)
         val entry = library.entriesNow(playlist).single().id
+        library.upsert(job().copy(entryId = entry))
         var calls = 0
         val outcome = processDownloadJob(library, job().copy(entryId = entry), downloadFile = { _, file, _ ->
             calls++
@@ -65,6 +70,7 @@ class DownloadWorkerTest {
     }
 
     @Test fun retryableAndPermanentFailuresUpdateQueueState() = runBlocking {
+        library.upsert(job())
         val retry = processDownloadJob(library, job(), downloadFile = { _, _, _ ->
             throw DownloadException(DownloadException.Reason.HTTP_ERROR, "cut", retryable = true)
         })
@@ -76,5 +82,35 @@ class DownloadWorkerTest {
         })
         assertEquals(DownloadOutcome.FAILED, failed)
         assertEquals("failed", library.downloadJob("job")!!.state)
+    }
+
+    @Test fun streamingJobsGoThroughTheAcquirerAndUnavailableFails() = runBlocking {
+        val streaming = job().copy(source = DownloadWorker.SOURCE_YOUTUBE, url = "", allowedHosts = "", format = "m4a", remoteId = "abc123")
+        library.upsert(streaming)
+        var asked: RemoteTrack? = null
+        val saving = object : AudioAcquirer {
+            override val id = ProviderId.YOUTUBE
+            override suspend fun acquire(track: RemoteTrack, incomingDir: File): Acquired {
+                asked = track
+                return Acquired.Saved(File(incomingDir, "Artist - Title.m4a").apply { writeBytes("ID3 valid audio".toByteArray()) })
+            }
+        }
+        val outcome = processDownloadJob(library, streaming, acquirer = saving, downloadFile = { _, _, _ -> error("acquirer jobs never use HTTP") })
+        assertEquals(DownloadOutcome.SUCCESS, outcome)
+        assertEquals("abc123", asked?.remoteId)
+        assertEquals("done", library.downloadJob("job")!!.state)
+
+        library.upsert(streaming.copy(id = "gone"))
+        val unavailable = object : AudioAcquirer {
+            override val id = ProviderId.YOUTUBE
+            override suspend fun acquire(track: RemoteTrack, incomingDir: File) = Acquired.Unavailable("No match")
+        }
+        assertEquals(DownloadOutcome.FAILED, processDownloadJob(library, streaming.copy(id = "gone"), acquirer = unavailable))
+        assertEquals("No match", library.downloadJob("gone")!!.error)
+    }
+
+    @Test fun removedJobIsSkipped() = runBlocking {
+        val outcome = processDownloadJob(library, job(), downloadFile = { _, _, _ -> error("removed jobs must not download") })
+        assertEquals(DownloadOutcome.SUCCESS, outcome)
     }
 }

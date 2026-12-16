@@ -1,11 +1,6 @@
 package `in`.schlk.ahoy
 
-import android.Manifest
-import android.content.pm.PackageManager
-import android.os.Build
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -44,7 +39,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import `in`.schlk.ahoy.importer.free.FreeFile
@@ -78,7 +72,6 @@ fun FreeMusicScreen(
     var downloading by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf(ImportSettings.noticeNeeded(context, ImportService.FREE_MUSIC)) }
-    var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     val preview = remember { ExoPlayer.Builder(context).build() }
     DisposableEffect(Unit) { onDispose { preview.release() } }
 
@@ -98,25 +91,15 @@ fun FreeMusicScreen(
         }
     }
 
-    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        pendingAction?.invoke()
-        pendingAction = null
-    }
-    fun withNotification(action: () -> Unit) {
-        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            pendingAction = action
-            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else {
-            action()
-        }
-    }
+    val withNotification = rememberNotificationGate()
 
     fun download(track: FreeTrack, file: FreeFile) = withNotification {
         scope.launch {
             downloading = track.remoteId
             error = null
             try {
-                queueFreeDownload(context, library, track, file, targetEntryId)
+                queueFreeDownload(library, track, file, targetEntryId)
+                DownloadWorker.enqueue(context)
                 Toast.makeText(context, R.string.download_queued, Toast.LENGTH_SHORT).show()
                 if (targetEntryId != null) back()
             } catch (e: Exception) {
@@ -148,8 +131,9 @@ fun FreeMusicScreen(
                 val id = library.importPlaylist(track.title, entries, null)
                 val entryIds = library.entriesNow(id).map { it.id }
                 albumFiles.forEachIndexed { index, file ->
-                    queueFreeDownload(context, library, track, file, entryIds.getOrNull(index))
+                    queueFreeDownload(library, track, file, entryIds.getOrNull(index))
                 }
+                DownloadWorker.enqueue(context)
                 Toast.makeText(context, resources.getString(R.string.album_download_queued, albumFiles.size), Toast.LENGTH_LONG).show()
                 openPlaylist(id)
             } catch (e: Exception) {

@@ -2,7 +2,9 @@ package `in`.schlk.ahoy
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.core.app.NotificationCompat
@@ -19,6 +21,12 @@ import `in`.schlk.ahoy.downloader.Checksum
 import `in`.schlk.ahoy.downloader.DownloadException
 import `in`.schlk.ahoy.downloader.DownloadRequest
 import `in`.schlk.ahoy.downloader.download
+import `in`.schlk.ahoy.importer.streaming.Acquired
+import `in`.schlk.ahoy.importer.streaming.AudioAcquirer
+import `in`.schlk.ahoy.importer.streaming.RemoteTrack
+import `in`.schlk.ahoy.importer.streaming.SpotifyAudioAcquirer
+import `in`.schlk.ahoy.importer.streaming.YouTubeAudioAcquirer
+import `in`.schlk.ahoy.importer.streaming.YouTubePlaylistProvider
 import `in`.schlk.ahoy.library.DownloadJob
 import `in`.schlk.ahoy.library.Library
 import `in`.schlk.ahoy.library.Provenance
@@ -27,30 +35,41 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 internal enum class DownloadOutcome { SUCCESS, RETRY, FAILED }
 
+/**
+ * Runs one queued job to the end. Jobs with an [acquirer] (Spotify, YouTube) let it find and save the audio;
+ * the rest are plain HTTPS files fetched with [downloadFile].
+ */
 internal suspend fun processDownloadJob(
     library: Library,
-    job: DownloadJob,
+    queued: DownloadJob,
     context: Context? = null,
+    acquirer: AudioAcquirer? = null,
     downloadFile: suspend (DownloadRequest, File, (Long, Long?) -> Unit) -> File = { request, file, progress ->
         download(request, file, progress)
     },
     onProgress: (done: Long, total: Long?) -> Unit = { _, _ -> },
 ): DownloadOutcome {
-    val fileName = "${job.id}.${job.format}"
+    // The worker reads a batch up front; the user may have removed this one from the Downloads tab since.
+    val job = library.downloadJob(queued.id) ?: return DownloadOutcome.SUCCESS
+    if (job.state == "failed") return DownloadOutcome.FAILED
     val entryId = job.entryId
-    val checksumAlgorithm = job.checksumAlgorithm
-    val checksumHex = job.checksumHex
+    val fileName = "${job.id}.${job.format}"
     try {
-        val existing = library.songByFileName(fileName)?.takeIf { it.state == SongState.PRESENT }
+        // Already ingested on an earlier run that died before marking the job done.
+        val existing = (job.songId?.let { library.songs(listOf(it)).firstOrNull() } ?: library.songByFileName(fileName))
+            ?.takeIf { it.state == SongState.PRESENT }
         if (existing != null) {
             if (entryId != null) library.assignSong(entryId, existing.id)
             library.upsert(job.copy(state = "done", songId = existing.id, error = null))
@@ -59,19 +78,32 @@ internal suspend fun processDownloadJob(
 
         library.upsert(job.copy(state = "running", error = null))
         library.root.incoming.mkdirs()
-        val part = File(library.root.incoming, "${job.id}.part")
-        val checksum = if (checksumAlgorithm != null && checksumHex != null) Checksum(checksumAlgorithm, checksumHex) else null
-        val request = DownloadRequest(job.url, job.allowedHosts.split(' ').filter { it.isNotBlank() }.toSet(), checksum)
-        downloadFile(request, part, onProgress)
-        val output = File(library.root.incoming, fileName)
-        output.delete()
-        if (!part.renameTo(output)) throw IOException("Could not move the downloaded audio into place")
+        val output = if (acquirer != null) {
+            when (val result = acquirer.acquire(job.remoteTrack(), library.root.incoming)) {
+                is Acquired.Saved -> result.file
+                is Acquired.Unavailable -> {
+                    library.upsert(job.copy(state = "failed", error = result.message))
+                    return DownloadOutcome.FAILED
+                }
+            }
+        } else {
+            val part = File(library.root.incoming, "${job.id}.part")
+            val algorithm = job.checksumAlgorithm
+            val hex = job.checksumHex
+            val checksum = if (algorithm != null && hex != null) Checksum(algorithm, hex) else null
+            val request = DownloadRequest(job.url, job.allowedHosts.split(' ').filter { it.isNotBlank() }.toSet(), checksum)
+            downloadFile(request, part, onProgress)
+            File(library.root.incoming, fileName).also {
+                it.delete()
+                if (!part.renameTo(it)) throw IOException("Could not move the downloaded audio into place")
+            }
+        }
         val song = library.ingest(output, Provenance(job.source, job.pageUrl, job.licenceUrl, job.credit))
-        library.upsert(job.copy(songId = song.id))
+        library.upsert(job.copy(state = "running", songId = song.id))
         if (entryId != null) library.assignSong(entryId, song.id)
         library.upsert(job.copy(state = "done", songId = song.id, error = null))
         library.duplicates()
-        if (context != null) enrichDownloadedSong(context, library, song.id, job.title, job.artist, null)
+        if (context != null) enrichDownloadedSong(context, library, song.id, job.title, job.artist, job.isrc)
         return DownloadOutcome.SUCCESS
     } catch (e: CancellationException) {
         throw e
@@ -88,52 +120,86 @@ internal suspend fun processDownloadJob(
     }
 }
 
+private fun DownloadJob.remoteTrack() = RemoteTrack(
+    title = title,
+    artists = artist.split(", ").filter { it.isNotBlank() },
+    album = album,
+    durationMs = durationMs,
+    isrc = isrc,
+    remoteId = remoteId,
+    pageUrl = pageUrl,
+)
+
 class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val library = Library.get(applicationContext)
         library.requeueRunningDownloads()
-        val active = mutableMapOf<String, Pair<Long, Long?>>()
-        var notificationAt = 0L
-        suspend fun notifyProgress() {
-            val now = System.currentTimeMillis()
-            if (now - notificationAt < 1_000) return
-            notificationAt = now
-            val done = active.values.sumOf { it.first }
-            val total = active.values.mapNotNull { it.second }.sum()
-            val text = if (total > 0) "${active.size} downloads · ${done / 1_000_000}/${total / 1_000_000} MB" else "${active.size} downloads"
-            setForeground(foregroundInfo(text))
-        }
+        val youtube = YouTubeAudioAcquirer(applicationContext)
+        val acquirers = mapOf(
+            SOURCE_YOUTUBE to youtube,
+            SOURCE_SPOTIFY to SpotifyAudioAcquirer(YouTubePlaylistProvider(applicationContext), youtube),
+        )
+        // Written from the download threads, read by the ticker below.
+        val active = ConcurrentHashMap<String, Pair<Long, Long?>>()
 
-        setForeground(foregroundInfo("Preparing downloads"))
-        val semaphore = Semaphore(2)
-        while (true) {
-            val jobs = library.pendingDownloads()
-            if (jobs.isEmpty()) break
-            val outcomes = jobs.map { job ->
-                async {
-                    semaphore.withPermit {
-                        active[job.id] = 0L to null
-                        val outcome = processDownloadJob(library, job, context = applicationContext, onProgress = { done, total ->
-                            active[job.id] = done to total
-                        })
-                        active -= job.id
-                        notifyProgress()
-                        outcome
-                    }
+        setForeground(foregroundInfo(applicationContext.getString(R.string.notification_preparing)))
+        // One tick a second: progress into the database for the Downloads tab, and into the notification.
+        val ticker = launch {
+            while (true) {
+                delay(1_000)
+                val snapshot = active.toMap()
+                snapshot.forEach { (id, progress) -> library.setDownloadProgress(id, progress.first, progress.second) }
+                val done = snapshot.values.sumOf { it.first }
+                val total = snapshot.values.mapNotNull { it.second }.sum()
+                val text = if (total > 0) {
+                    applicationContext.getString(R.string.notification_progress, snapshot.size, done / 1_000_000, total / 1_000_000)
+                } else {
+                    applicationContext.getString(R.string.notification_active, snapshot.size)
                 }
-            }.awaitAll()
-            if (DownloadOutcome.RETRY in outcomes) return@withContext Result.retry()
+                setForeground(foregroundInfo(text))
+            }
+        }
+        val semaphore = Semaphore(2)
+        try {
+            while (true) {
+                val jobs = library.pendingDownloads()
+                if (jobs.isEmpty()) break
+                val outcomes = jobs.map { job ->
+                    async {
+                        semaphore.withPermit {
+                            active[job.id] = 0L to null
+                            try {
+                                processDownloadJob(library, job, context = applicationContext, acquirer = acquirers[job.source], onProgress = { done, total ->
+                                    active[job.id] = done to total
+                                })
+                            } finally {
+                                active -= job.id
+                            }
+                        }
+                    }
+                }.awaitAll()
+                if (DownloadOutcome.RETRY in outcomes) return@withContext Result.retry()
+            }
+        } finally {
+            ticker.cancel()
         }
         Result.success()
     }
 
     private fun foregroundInfo(text: String): ForegroundInfo {
         val manager = applicationContext.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Downloads", NotificationManager.IMPORTANCE_LOW))
+        manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, applicationContext.getString(R.string.downloads), NotificationManager.IMPORTANCE_LOW))
+        val open = PendingIntent.getActivity(
+            applicationContext,
+            0,
+            Intent(applicationContext, MainActivity::class.java).setAction(MainActivity.ACTION_OPEN_DOWNLOADS),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
         val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle("Ahoy downloads")
+            .setContentTitle(applicationContext.getString(R.string.notification_downloads_title))
             .setContentText(text)
+            .setContentIntent(open)
             .setOngoing(true)
             .build()
         return if (Build.VERSION.SDK_INT >= 34) {
@@ -144,10 +210,13 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
     }
 
     companion object {
+        const val SOURCE_SPOTIFY = "spotify"
+        const val SOURCE_YOUTUBE = "youtube"
         private const val CHANNEL_ID = "downloads"
         private const val NOTIFICATION_ID = 42
         private const val WORK_NAME = "free-music-downloads"
 
+        /** Call once after queueing a batch of jobs. */
         fun enqueue(context: Context) {
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(if (ImportSettings.allowMobileData(context)) NetworkType.CONNECTED else NetworkType.UNMETERED)
@@ -156,7 +225,8 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 .setConstraints(constraints)
                 .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS)
                 .build()
-            WorkManager.getInstance(context).enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.KEEP, request)
+            // APPEND, not KEEP: a worker that has just seen an empty queue and is finishing would swallow this job.
+            WorkManager.getInstance(context).enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
         }
     }
 }

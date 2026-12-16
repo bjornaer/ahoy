@@ -116,6 +116,9 @@ data class DownloadJob(
     @ColumnInfo(name = "bytes_done") val bytesDone: Long = 0,
     @ColumnInfo(name = "bytes_total") val bytesTotal: Long? = null,
     @ColumnInfo(name = "created_at") val createdAt: Long,
+    /** Streaming jobs: the provider's track id and ISRC, which the acquirer and enrichment need. */
+    @ColumnInfo(name = "remote_id") val remoteId: String? = null,
+    val isrc: String? = null,
 )
 
 @Entity(tableName = "import_job")
@@ -228,6 +231,16 @@ interface LibraryDao {
     @Query("UPDATE download_job SET state = 'queued' WHERE state = 'running'")
     suspend fun requeueRunningDownloads()
 
+    @Query("UPDATE download_job SET bytes_done = :done, bytes_total = :total WHERE id = :id")
+    suspend fun setDownloadProgress(id: String, done: Long, total: Long?)
+
+    // A running job is the worker's; it is never deleted under it.
+    @Query("DELETE FROM download_job WHERE id = :id AND state != 'running'")
+    suspend fun deleteDownload(id: String)
+
+    @Query("DELETE FROM download_job WHERE state = 'done'")
+    suspend fun clearFinishedDownloads()
+
     @Query("SELECT * FROM journal") suspend fun journal(): List<Journal>
     @Insert suspend fun insert(row: Journal)
     @Query("DELETE FROM journal WHERE id = :id") suspend fun deleteJournal(id: String)
@@ -277,7 +290,7 @@ interface LibraryDao {
 
 @Database(
     entities = [Song::class, Playlist::class, PlaylistEntry::class, DuplicateDecision::class, ImportJob::class, Journal::class, DownloadJob::class],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class AhoyDb : RoomDatabase() {
@@ -310,6 +323,13 @@ abstract class AhoyDb : RoomDatabase() {
                     `created_at` INTEGER NOT NULL, PRIMARY KEY(`id`))""")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_download_job_entry_id` ON `download_job` (`entry_id`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_download_job_state` ON `download_job` (`state`)")
+            }
+        }
+
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE download_job ADD COLUMN remote_id TEXT")
+                db.execSQL("ALTER TABLE download_job ADD COLUMN isrc TEXT")
             }
         }
     }

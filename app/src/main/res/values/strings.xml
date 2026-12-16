@@ -132,8 +132,6 @@
     <string name="downloading">Downloading…</string>
     <string name="download_from_youtube">Download from YouTube</string>
     <string name="download">Download</string>
-    <string name="download_progress">Downloading %1$d of %2$d…</string>
-    <string name="youtube_download_result">%1$d downloaded · %2$d failed. %3$s</string>
     <string name="jamendo_client_id">Jamendo client ID</string>
     <string name="save">Save</string>
     <string name="allow_mobile_data">Allow downloads on mobile data</string>
@@ -159,4 +157,21 @@
     <string name="pair_with_connect">Pair with Spotify Connect</string>
     <string name="zeroconf_instructions">On the same Wi-Fi network, open Spotify on your other device and choose Ahoy from its available devices.</string>
     <string name="zeroconf_permission">Local network access is required for Spotify Connect pairing.</string>
+    <string name="downloads">Downloads</string>
+    <string name="downloads_active">In progress</string>
+    <string name="downloads_failed">Failed</string>
+    <string name="downloads_finished">Finished</string>
+    <string name="clear_finished">Clear finished</string>
+    <string name="no_downloads">Nothing downloading. Songs you download from Spotify, YouTube or free music show up here, and keep going when you leave this screen.</string>
+    <string name="download_waiting">Waiting for its turn or for a network</string>
+    <string name="download_retrying">Will retry: %1$s</string>
+    <string name="download_failed">Download failed</string>
+    <string name="downloaded">Downloaded</string>
+    <string name="retry">Retry</string>
+    <string name="remove">Remove</string>
+    <string name="cancel_download">Cancel download</string>
+    <string name="notification_downloads_title">Ahoy downloads</string>
+    <string name="notification_preparing">Preparing downloads</string>
+    <string name="notification_active">Downloading: %1$d</string>
+    <string name="notification_progress">Downloading: %1$d · %2$d of %3$d MB</string>
 </resources>
