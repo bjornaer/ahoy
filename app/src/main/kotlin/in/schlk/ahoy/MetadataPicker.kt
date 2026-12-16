@@ -77,7 +77,7 @@ private const val COVER_CHOICES = 4
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MetadataPickerDialog(library: Library, song: Song, onDone: () -> Unit) {
+fun MetadataPickerDialog(library: Library, song: Song, onDone: () -> Unit, onSaved: (undo: suspend () -> Unit) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val saveFailed = stringResource(R.string.error_FILE_OPERATION_FAILED)
@@ -128,10 +128,18 @@ fun MetadataPickerDialog(library: Library, song: Song, onDone: () -> Unit) {
                             scope.launch {
                                 saving = true
                                 try {
+                                    val target = artFile(context, song.id)
+                                    // Covers are ~20-40 KB, so the old one is simply kept in memory for the undo.
+                                    val oldCover = if (cover == null) null else withContext(Dispatchers.IO) { target.takeIf { it.isFile }?.readBytes() }
                                     library.updateSongMetadata(song.id, title, artist, album)
-                                    cover?.let { chosen -> withContext(Dispatchers.IO) { chosen.copyTo(artFile(context, song.id), overwrite = true) } }
-                                    Toast.makeText(context, R.string.details_saved, Toast.LENGTH_SHORT).show()
-                                    onDone()
+                                    cover?.let { chosen -> withContext(Dispatchers.IO) { chosen.copyTo(target, overwrite = true) } }
+                                    val coverChanged = cover != null
+                                    onSaved {
+                                        library.setSongMetadata(song.id, song.title, song.artist, song.album)
+                                        if (coverChanged) withContext(Dispatchers.IO) {
+                                            if (oldCover != null) target.writeBytes(oldCover) else target.delete()
+                                        }
+                                    }
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Exception) {

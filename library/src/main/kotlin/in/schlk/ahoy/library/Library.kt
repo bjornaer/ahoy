@@ -177,6 +177,13 @@ class Library(
         syncPlaylistFiles()
     }
 
+    /** Sets exactly these values, blanks included: how an edit from the metadata picker is undone. */
+    suspend fun setSongMetadata(songId: String, title: String, artist: String, album: String) = locked {
+        val song = dao.song(songId) ?: fail(LibraryException.Problem.NOT_FOUND)
+        dao.update(song.copy(title = title, artist = artist, album = album))
+        syncPlaylistFiles()
+    }
+
     /** Moves the file to .trash/<id>.<ext>; [restore] undoes it for 30 days. */
     suspend fun trash(songId: String) = locked {
         val song = dao.song(songId)?.takeIf { it.state != SongState.TRASHED } ?: fail(LibraryException.Problem.NOT_FOUND)

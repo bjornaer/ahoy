@@ -42,6 +42,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -253,7 +254,15 @@ fun SongsScreen(
 
     renaming?.let { song -> RenameDialog(library, song, onDone = { renaming = null }) }
     details?.let { song -> SongDetailsDialog(song, onFindDetails = { details = null; pickingDetails = song }, onDone = { details = null }) }
-    pickingDetails?.let { song -> MetadataPickerDialog(library, song, onDone = { pickingDetails = null }) }
+    pickingDetails?.let { song ->
+        MetadataPickerDialog(library, song, onDone = { pickingDetails = null }, onSaved = { undo ->
+            pickingDetails = null
+            scope.launch {
+                val result = snackbar.showSnackbar(res.getString(R.string.details_saved), res.getString(R.string.undo), duration = SnackbarDuration.Long)
+                if (result == SnackbarResult.ActionPerformed) undo()
+            }
+        })
+    }
     adding?.let { ids ->
         AddToPlaylistDialog(library, ids, onDone = { name ->
             adding = null
