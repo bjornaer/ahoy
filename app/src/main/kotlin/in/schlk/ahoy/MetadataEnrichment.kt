@@ -7,6 +7,7 @@ import `in`.schlk.ahoy.importer.free.getJson
 import `in`.schlk.ahoy.importer.streaming.SecretStore
 import `in`.schlk.ahoy.library.Library
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -49,6 +50,12 @@ internal suspend fun enrichDownloadedSong(
         if (!artworkSaved && artUrl != null) {
             artworkSaved = runCatching { saveArtwork(context, songId, artUrl, result.artHosts) }.getOrDefault(false)
         }
+        if (!artworkSaved) {
+            val fallback = runCatching { musicBrainzReleaseGroupArt(metadata.title, metadata.artist) }.getOrNull()
+            if (fallback != null) {
+                artworkSaved = runCatching { saveArtwork(context, songId, fallback.first, fallback.second) }.getOrDefault(false)
+            }
+        }
         if (artworkSaved && metadata.title.isNotBlank() && metadata.artist.isNotBlank()) break
     }
     runCatching { library.updateSongMetadata(songId, metadata.title, metadata.artist, metadata.album) }
@@ -66,10 +73,34 @@ private fun musicBrainz(title: String, artist: String, isrc: String?): EnrichedM
     return EnrichedMetadata(
         title = recording.text("title").orEmpty(),
         artist = recording.optJSONArray("artist-credit")?.optJSONObject(0)?.text("name").orEmpty(),
-        album = release?.text("title").orEmpty(),
+        album = if (release.isCompilation()) "" else release?.text("title").orEmpty(),
         artUrl = release?.text("id")?.let { "https://coverartarchive.org/release/$it/front-250" },
         artHosts = setOf("coverartarchive.org", ".archive.org"),
     )
+}
+
+private fun JSONObject?.isCompilation(): Boolean = this?.optJSONObject("release-group")?.optJSONArray("secondary-types")?.let { types ->
+    (0 until types.length()).any { types.getString(it) == "Compilation" }
+} ?: false
+
+private suspend fun musicBrainzReleaseGroupArt(title: String, artist: String): Pair<String, Set<String>>? {
+    delay(1_000) // MusicBrainz asks clients to stay at or below one request per second
+    val raw = getJson(
+        "https://musicbrainz.org/ws/2/release-group/?query=releasegroup:%22${title.cleanQuery()}%22%20AND%20artist:%22${artist.cleanQuery()}%22&fmt=json&limit=5",
+        setOf("musicbrainz.org"),
+        mapOf("User-Agent" to "Ahoy/1.0 (https://github.com/bjornaer/ahoy)"),
+    )
+    val groups = JSONObject(raw).optJSONArray("release-groups") ?: return null
+    for (index in 0 until groups.length()) {
+        val group = groups.optJSONObject(index) ?: continue
+        val compilation = group.optJSONArray("secondary-types")?.let { types ->
+            (0 until types.length()).any { types.getString(it) == "Compilation" }
+        } ?: false
+        if (compilation) continue
+        val id = group.text("id") ?: continue
+        return "https://coverartarchive.org/release-group/$id/front-250" to setOf("coverartarchive.org", ".archive.org")
+    }
+    return null
 }
 
 private fun audioDb(secrets: SecretStore, title: String, artist: String): EnrichedMetadata? {

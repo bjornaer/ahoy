@@ -252,7 +252,7 @@ fun StreamingImportScreen(
                         ) { Text(stringResource(R.string.match_songs)) }
                     }
                 }
-                ImportStep.SUMMARY -> LazyColumn(Modifier.fillMaxSize()) {
+                ImportStep.SUMMARY -> LazyColumn(Modifier.weight(1f)) {
                     val standalone = drafts.size == 1 && drafts[0].tracks.size == 1 && when (service) {
                         ImportService.YOUTUBE -> youtubeAcquirer != null
                         ImportService.SPOTIFY -> spotifyAcquirer != null
@@ -314,8 +314,9 @@ fun StreamingImportScreen(
                             HorizontalDivider()
                         }
                     }
-                    item {
-                        Button(
+                }
+                }
+                Button(
                             enabled = drafts.isNotEmpty() && !busy,
                             onClick = {
                                 scope.launch {
@@ -421,11 +422,8 @@ fun StreamingImportScreen(
                             },
                             modifier = Modifier.fillMaxWidth().padding(16.dp),
                         ) { Text(stringResource(if (service == ImportService.YOUTUBE || service == ImportService.SPOTIFY) R.string.download else R.string.create_playlists)) }
-                    }
                 }
             }
-        }
-    }
 
     if (notice) {
         StreamingNoticeDialog(onDone = {

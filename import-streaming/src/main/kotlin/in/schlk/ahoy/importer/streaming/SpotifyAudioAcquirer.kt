@@ -1,9 +1,12 @@
 package `in`.schlk.ahoy.importer.streaming
 
+import android.util.Log
 import `in`.schlk.ahoy.library.Match
 import `in`.schlk.ahoy.library.Song
 import `in`.schlk.ahoy.library.WantedTrack
+import `in`.schlk.ahoy.library.jaroWinkler
 import `in`.schlk.ahoy.library.matchTrack
+import `in`.schlk.ahoy.library.normalise
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -26,6 +29,8 @@ class SpotifyAudioAcquirer(
                 candidate.copy(artists = candidate.artists.map(::cleanYouTubeChannel)).asSong()
             }
             val match = matchTrack(wanted, songs)
+            val first = candidates.first()
+            Log.e("SpotifyMatch", "status=${match.status}, titleScore=${jaroWinkler(normalise(track.title).text, normalise(first.title).text)}, artistScore=${jaroWinkler(normalise(track.artists.joinToString(", ")).text, normalise(cleanYouTubeChannel(first.artists.joinToString(", "))).text)}, wantMs=${track.durationMs}, candidateMs=${first.durationMs}")
             val matchedSong = match.song
             if (match.status == Match.Status.MISSING || matchedSong == null) {
                 return@withContext Acquired.Unavailable("No close YouTube match for this Spotify track")
