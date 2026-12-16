@@ -202,4 +202,9 @@
     <string name="no_details_found">No se encontró nada. Prueba con un título más corto o el nombre principal del artista.</string>
     <string name="find_details">Buscar detalles</string>
     <string name="details_saved">Detalles guardados</string>
+    <string name="n_of_m">%1$d de %2$d</string>
+    <string name="finding_covers">Buscando portadas</string>
+    <string name="covers_found">Portadas encontradas: %1$d de %2$d</string>
+    <string name="find_missing_covers">Buscar portadas que faltan</string>
+    <string name="covers_queued">Buscando portadas en segundo plano</string>
 </resources>

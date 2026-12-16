@@ -203,4 +203,9 @@
     <string name="no_details_found">Nothing found. Try a shorter title or the artist\'s main name.</string>
     <string name="find_details">Find details</string>
     <string name="details_saved">Details saved</string>
+    <string name="n_of_m">%1$d of %2$d</string>
+    <string name="finding_covers">Finding covers</string>
+    <string name="covers_found">Covers found: %1$d of %2$d</string>
+    <string name="find_missing_covers">Find missing covers</string>
+    <string name="covers_queued">Looking for covers in the background</string>
 </resources>

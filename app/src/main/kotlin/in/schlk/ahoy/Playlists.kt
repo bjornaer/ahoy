@@ -208,6 +208,8 @@ fun PlaylistScreen(
     searchFreeMusic: (entryId: String, query: String) -> Unit,
 ) {
     val context = LocalContext.current
+    val notificationGate = rememberNotificationGate()
+    var playlistMenu by remember { mutableStateOf(false) }
     val playlists by library.playlists.collectAsStateWithLifecycle(emptyList())
     val name = playlists.firstOrNull { it.playlist.id == playlistId }?.playlist?.name.orEmpty()
     val stored by remember(playlistId) { library.entries(playlistId) }.collectAsStateWithLifecycle(emptyList())
@@ -273,7 +275,21 @@ fun PlaylistScreen(
             colors = barColors(),
             title = { Text(name, maxLines = 1) },
             navigationIcon = { IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) } },
-            actions = { IconButton(onClick = { playFrom(null) }) { Icon(Icons.Default.PlayArrow, stringResource(R.string.play_all)) } },
+            actions = {
+                IconButton(onClick = { playFrom(null) }) { Icon(Icons.Default.PlayArrow, stringResource(R.string.play_all)) }
+                Box {
+                    IconButton(onClick = { playlistMenu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.more)) }
+                    DropdownMenu(expanded = playlistMenu, onDismissRequest = { playlistMenu = false }) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.find_missing_covers)) }, onClick = {
+                            playlistMenu = false
+                            notificationGate {
+                                CoverWorker.enqueue(context, playlistId)
+                                Toast.makeText(context, R.string.covers_queued, Toast.LENGTH_SHORT).show()
+                            }
+                        })
+                    }
+                }
+            },
         )
     }) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize(), state = listState) {

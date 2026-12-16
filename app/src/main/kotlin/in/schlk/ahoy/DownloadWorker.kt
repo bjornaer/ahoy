@@ -219,34 +219,15 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         Result.success()
     }
 
-    private fun foregroundInfo(text: String): ForegroundInfo {
-        val manager = applicationContext.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, applicationContext.getString(R.string.downloads), NotificationManager.IMPORTANCE_LOW))
-        val open = PendingIntent.getActivity(
-            applicationContext,
-            0,
-            Intent(applicationContext, MainActivity::class.java).setAction(MainActivity.ACTION_OPEN_DOWNLOADS),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle(applicationContext.getString(R.string.notification_downloads_title))
-            .setContentText(text)
-            .setContentIntent(open)
-            .setOngoing(true)
-            .build()
-        return if (Build.VERSION.SDK_INT >= 34) {
-            ForegroundInfo(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        } else {
-            ForegroundInfo(NOTIFICATION_ID, notification)
-        }
-    }
+    private fun foregroundInfo(text: String) = workForeground(
+        applicationContext, NOTIFICATION_ID, applicationContext.getString(R.string.notification_downloads_title), text,
+        MainActivity.ACTION_OPEN_DOWNLOADS, android.R.drawable.stat_sys_download,
+    )
 
     companion object {
         const val SOURCE_SPOTIFY = "spotify"
         const val SOURCE_YOUTUBE = "youtube"
         private const val STREAMING_PAUSE_MS = 2_000L
-        private const val CHANNEL_ID = "downloads"
         private const val NOTIFICATION_ID = 42
         private const val WORK_NAME = "free-music-downloads"
 
@@ -262,5 +243,31 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             // APPEND, not KEEP: a worker that has just seen an empty queue and is finishing would swallow this job.
             WorkManager.getInstance(context).enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
         }
+    }
+}
+
+internal const val WORK_CHANNEL_ID = "downloads"
+
+/** A low-importance ongoing notification for a long-running worker; tapping it opens the app ([action] picks the tab). */
+internal fun workForeground(context: Context, id: Int, title: String, text: String, action: String?, icon: Int): ForegroundInfo {
+    val manager = context.getSystemService(NotificationManager::class.java)
+    manager.createNotificationChannel(NotificationChannel(WORK_CHANNEL_ID, context.getString(R.string.downloads), NotificationManager.IMPORTANCE_LOW))
+    val open = PendingIntent.getActivity(
+        context,
+        id,
+        Intent(context, MainActivity::class.java).setAction(action),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+    val notification = NotificationCompat.Builder(context, WORK_CHANNEL_ID)
+        .setSmallIcon(icon)
+        .setContentTitle(title)
+        .setContentText(text)
+        .setContentIntent(open)
+        .setOngoing(true)
+        .build()
+    return if (Build.VERSION.SDK_INT >= 34) {
+        ForegroundInfo(id, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+    } else {
+        ForegroundInfo(id, notification)
     }
 }

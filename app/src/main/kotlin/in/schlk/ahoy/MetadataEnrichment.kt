@@ -6,7 +6,11 @@ import `in`.schlk.ahoy.downloader.DownloadRequest
 import `in`.schlk.ahoy.downloader.download
 import `in`.schlk.ahoy.importer.free.getJson
 import `in`.schlk.ahoy.importer.streaming.SecretStore
+import `in`.schlk.ahoy.library.DuplicateRules
 import `in`.schlk.ahoy.library.Library
+import `in`.schlk.ahoy.library.Song
+import `in`.schlk.ahoy.library.jaroWinkler
+import `in`.schlk.ahoy.library.normalise
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
@@ -137,7 +141,7 @@ private suspend fun musicBrainz(title: String, artist: String, isrc: String?, li
     // Search relevance often ranks a bootleg live set above the studio album, so studio releases go first.
     return (0 until recordings.length()).mapNotNull { recordings.optJSONObject(it) }
         .map { it to it.optJSONArray("releases").preferredRelease() }
-        .sortedBy { (_, release) -> if (release != null && release.secondaryTypes().isEmpty()) 0 else 1 }
+        .sortedBy { (_, release) -> release.releaseRank() }
         .take(limit)
         .map { (recording, release) ->
             // The group's cover exists whenever any edition of the album has one; a single release often has none.
@@ -154,12 +158,21 @@ private suspend fun musicBrainz(title: String, artist: String, isrc: String?, li
         }
 }
 
-/** A plain album or single first; a compilation, live recording or bootleg only when nothing else lists the song. */
+/**
+ * An official plain album or single first, then any official release that isn't a compilation, then anything.
+ * Bootlegs carry no release-group type, only status "Bootleg", so the status check matters.
+ */
 private fun JSONArray?.preferredRelease(): JSONObject? {
     val releases = (0 until (this?.length() ?: 0)).mapNotNull { this?.optJSONObject(it) }
-    return releases.firstOrNull { it.secondaryTypes().isEmpty() }
-        ?: releases.firstOrNull { "Compilation" !in it.secondaryTypes() }
-        ?: releases.firstOrNull()
+    return releases.minByOrNull { it.releaseRank() }
+}
+
+private fun JSONObject?.releaseRank(): Int = when {
+    this == null -> 3
+    optString("status") != "Official" -> 2
+    secondaryTypes().isEmpty() -> 0
+    "Compilation" !in secondaryTypes() -> 1
+    else -> 2
 }
 
 private fun JSONObject.secondaryTypes(): List<String> =
@@ -176,6 +189,9 @@ private suspend fun musicBrainzReleaseGroupArt(title: String, artist: String): P
             (0 until types.length()).any { types.getString(it) == "Compilation" }
         } ?: false
         if (compilation) continue
+        // Search hits are fuzzy: take the group only if it is this song's single or an album of the same name by the same artist.
+        val groupArtist = group.optJSONArray("artist-credit")?.optJSONObject(0)?.text("name").orEmpty()
+        if (!sameName(group.text("title").orEmpty(), title, DuplicateRules.TITLE) || !sameName(groupArtist, artist, DuplicateRules.ARTIST)) continue
         val id = group.text("id") ?: continue
         return "https://coverartarchive.org/release-group/$id/front-250" to COVER_ART_HOSTS
     }
@@ -228,6 +244,27 @@ private fun lastFm(secrets: SecretStore, title: String, artist: String): List<Me
 
 private suspend fun saveArtwork(context: Context, songId: String, url: String, hosts: Set<String>): Boolean =
     fetchArtwork(url, hosts, artFile(context, songId))
+
+/**
+ * For a song that has no cover: the first MusicBrainz recording whose title and artist really match
+ * (search results are fuzzy; a wrong cover is worse than none), else the album-level cover. Fills an
+ * empty album from the same recording; never touches title or artist.
+ */
+internal suspend fun findMissingCover(context: Context, library: Library, song: Song): Boolean {
+    val title = searchTitle(song.title)
+    if (song.artist.isBlank() || artFile(context, song.id).isFile) return false
+    val matches = runCatching { musicBrainz(title, song.artist, song.isrc, 5) }.getOrDefault(emptyList())
+        .filter { sameName(it.title, title, DuplicateRules.TITLE) && sameName(it.artist, song.artist, DuplicateRules.ARTIST) }
+    if (song.album.isBlank()) matches.firstOrNull { it.album.isNotBlank() }?.let { library.updateSongMetadata(song.id, "", "", it.album) }
+    for (match in matches) {
+        val url = match.artUrl ?: continue
+        if (runCatching { saveArtwork(context, song.id, url, match.artHosts) }.getOrDefault(false)) return true
+    }
+    val (url, hosts) = runCatching { musicBrainzReleaseGroupArt(title, song.artist) }.getOrNull() ?: return false
+    return runCatching { saveArtwork(context, song.id, url, hosts) }.getOrDefault(false)
+}
+
+private fun sameName(a: String, b: String, threshold: Double) = jaroWinkler(normalise(a).text, normalise(b).text) >= threshold
 
 /** Where the player looks for a song's cover. */
 internal fun artFile(context: Context, songId: String) = File(File(context.filesDir, "art").apply { mkdirs() }, songId)

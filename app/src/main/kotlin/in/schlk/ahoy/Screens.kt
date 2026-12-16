@@ -357,6 +357,7 @@ fun SettingsScreen(library: Library, themeId: String, onTheme: (String) -> Unit,
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
+    val notificationGate = rememberNotificationGate()
     var scanning by remember { mutableStateOf(false) }
     var showNotices by remember { mutableStateOf(false) }
     val secrets = remember { SecretStore(context, "jamendo_credentials") }
@@ -405,6 +406,12 @@ fun SettingsScreen(library: Library, themeId: String, onTheme: (String) -> Unit,
                     updatingEngine = false
                 }
             }) { Text(stringResource(if (updatingEngine) R.string.updating else R.string.update_youtube_engine)) }
+            OutlinedButton(onClick = {
+                notificationGate {
+                    CoverWorker.enqueue(context, playlistId = null)
+                    Toast.makeText(context, R.string.covers_queued, Toast.LENGTH_SHORT).show()
+                }
+            }, colors = onGradientButtonColors()) { Text(stringResource(R.string.find_missing_covers)) }
             OutlinedButton(onClick = { uriHandler.openUri("https://devportal.jamendo.com/") }, colors = onGradientButtonColors()) {
                 Text(stringResource(R.string.get_jamendo_client_id))
             }
