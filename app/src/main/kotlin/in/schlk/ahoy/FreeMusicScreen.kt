@@ -38,6 +38,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.ui.Alignment
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import `in`.schlk.ahoy.library.Match
+import `in`.schlk.ahoy.library.matchTrack
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.Player
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
@@ -72,8 +82,24 @@ fun FreeMusicScreen(
     var downloading by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf(ImportSettings.noticeNeeded(context, ImportService.FREE_MUSIC)) }
-    val preview = remember { ExoPlayer.Builder(context).build() }
-    DisposableEffect(Unit) { onDispose { preview.release() } }
+    val songs by library.songs.collectAsStateWithLifecycle(emptyList())
+    // handleAudioFocus: a preview pauses the main player instead of playing over it.
+    val preview = remember {
+        ExoPlayer.Builder(context)
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
+            .build()
+    }
+    var previewing by remember { mutableStateOf<String?>(null) }
+    DisposableEffect(Unit) {
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                // Ended, lost focus or failed: the row goes back to its play button.
+                if (!isPlaying && preview.playbackState != Player.STATE_BUFFERING) previewing = null
+            }
+        }
+        preview.addListener(listener)
+        onDispose { preview.release() }
+    }
 
     fun search(append: Boolean) {
         scope.launch {
@@ -185,7 +211,26 @@ fun FreeMusicScreen(
                     val first = trackFiles.firstOrNull()
                     ListItem(
                         colors = rowColors(),
-                        overlineContent = { Text(track.source.label()) },
+                        overlineContent = {
+                            // Exact for Ahoy's own downloads (they keep the item page); a metadata match covers the rest.
+                            val inLibrary = remember(track, songs, trackFiles.size) {
+                                val fromItem = songs.count { it.sourceUrl == track.pageUrl }
+                                when {
+                                    fromItem > 0 && trackFiles.size > 1 -> resources.getString(R.string.n_of_m_in_library, minOf(fromItem, trackFiles.size), trackFiles.size)
+                                    fromItem > 0 -> resources.getString(R.string.in_library)
+                                    matchTrack(WantedTrack(first?.title ?: track.title, track.artist, null, first?.durationMs ?: track.durationMs, null), songs)
+                                        .status == Match.Status.MATCHED -> resources.getString(R.string.in_library)
+                                    else -> null
+                                }
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(track.source.label())
+                                if (inLibrary != null) {
+                                    Icon(Icons.Default.Check, null, Modifier.padding(start = 8.dp, end = 2.dp).size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                                    Text(inLibrary, color = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                        },
                         headlineContent = { Text(track.title, maxLines = 2) },
                         supportingContent = {
                             Column {
@@ -202,12 +247,17 @@ fun FreeMusicScreen(
                         trailingContent = {
                             Row {
                                 val previewUrl = track.previewUrl ?: first?.url
-                                if (previewUrl != null) {
+                                if (previewUrl != null && previewing == key) {
+                                    IconButton(onClick = { preview.stop(); previewing = null }) {
+                                        Icon(painterResource(R.drawable.ic_stop), stringResource(R.string.stop_preview))
+                                    }
+                                } else if (previewUrl != null) {
                                     IconButton(onClick = {
                                         preview.stop()
                                         preview.setMediaItem(MediaItem.fromUri(previewUrl))
                                         preview.prepare()
                                         preview.play()
+                                        previewing = key
                                     }) { Icon(Icons.Default.PlayArrow, stringResource(R.string.preview)) }
                                 }
                             }

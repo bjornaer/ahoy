@@ -223,4 +223,10 @@
     <string name="wifi_code">Código: %1$s</string>
     <string name="wifi_keep_open">Suelta canciones en la página; aparecen abajo a medida que llegan. Deja esta pantalla abierta: la página se detiene al salir o tras 10 minutos sin subidas.</string>
     <string name="wifi_trusted_network">Usa una red de confianza. La página no está cifrada, así que otros en la misma Wi-Fi podrían ver lo que envías.</string>
+    <string name="missing_will_download">Aún no está: se descargará</string>
+    <string name="in_library">En la biblioteca</string>
+    <string name="stop_preview">Detener vista previa</string>
+    <string name="paste">Pegar</string>
+    <string name="shared_link_unsupported">Ahoy puede importar enlaces de Spotify y YouTube. Lo compartido no tenía ninguno.</string>
+    <string name="n_of_m_in_library">%1$d de %2$d en la biblioteca</string>
 </resources>

@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,11 +44,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.schlk.ahoy.importer.streaming.CsvPlaylistProvider
@@ -87,6 +94,8 @@ fun StreamingImportScreen(
     library: Library,
     back: () -> Unit,
     openPlaylist: (String) -> Unit,
+    sharedLink: String? = null,
+    onSharedLinkUsed: () -> Unit = {},
     urlProvider: PlaylistProvider? = null,
 ) {
     val context = LocalContext.current
@@ -141,6 +150,18 @@ fun StreamingImportScreen(
             busy = false
         }
     }
+
+    // A link shared from the Spotify or YouTube app: fill it in and load it, as if pasted and tapped.
+    LaunchedEffect(sharedLink) {
+        val shared = sharedLink ?: return@LaunchedEffect
+        onSharedLinkUsed()
+        link = shared
+        step = ImportStep.INPUT
+        if (notice) return@LaunchedEffect // the first-use notice comes first; the link waits in the field
+        // The screen's scope: clearing the shared link restarts this effect, which would cancel the load.
+        urlProvider?.let { scope.launch { loaded(ProviderInput.Link(shared), it) } }
+    }
+    val clipboard = LocalClipboard.current
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -244,6 +265,15 @@ fun StreamingImportScreen(
                             onValueChange = { link = it; error = null },
                             label = { Text(stringResource(R.string.paste_playlist_or_song_url)) },
                             singleLine = true,
+                            trailingIcon = {
+                                if (link.isEmpty()) TextButton(onClick = {
+                                    scope.launch {
+                                        clipboard.getClipEntry()?.clipData?.takeIf { it.itemCount > 0 }
+                                            ?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
+                                            ?.let { link = sharedLinkFrom(it)?.url ?: it }
+                                    }
+                                }) { Text(stringResource(R.string.paste)) }
+                            },
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Button(
@@ -375,11 +405,14 @@ fun StreamingImportScreen(
                                 }),
                                 headlineContent = { Text("${track.wanted.artist} - ${track.wanted.title}", maxLines = 2) },
                                 supportingContent = {
-                                    Text(when (track.match.status) {
-                                        Match.Status.MATCHED -> stringResource(R.string.matched_to, candidate?.let { "${it.artist} - ${it.title}" }.orEmpty())
-                                        Match.Status.UNCERTAIN -> stringResource(R.string.uncertain_use, candidate?.let { "${it.artist} - ${it.title} (${formatDuration(it.durationMs)})" }.orEmpty())
-                                        Match.Status.MISSING -> stringResource(R.string.missing)
-                                    })
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        MatchIcon(track.match.status, downloads = downloadSource != null)
+                                        Text(when (track.match.status) {
+                                            Match.Status.MATCHED -> stringResource(R.string.matched_to, candidate?.let { "${it.artist} - ${it.title}" }.orEmpty())
+                                            Match.Status.UNCERTAIN -> stringResource(R.string.uncertain_use, candidate?.let { "${it.artist} - ${it.title} (${formatDuration(it.durationMs)})" }.orEmpty())
+                                            Match.Status.MISSING -> stringResource(if (downloadSource != null) R.string.missing_will_download else R.string.missing)
+                                        })
+                                    }
                                 },
                             )
                             HorizontalDivider()
@@ -442,3 +475,15 @@ private fun RemoteTrack.wanted(provider: ProviderId) = WantedTrack(
 
 @Composable
 private fun pluralText(count: Int?): String = if (count == null) "" else pluralStringResource(R.plurals.n_songs, count, count)
+
+/** Scannable at a glance: already here, needs a look, or will be downloaded (or left unlinked for playlist files). */
+@Composable
+private fun MatchIcon(status: Match.Status, downloads: Boolean) {
+    val modifier = Modifier.padding(end = 6.dp).size(16.dp)
+    when (status) {
+        Match.Status.MATCHED -> Icon(Icons.Default.Check, null, modifier, tint = MaterialTheme.colorScheme.primary)
+        Match.Status.UNCERTAIN -> Icon(Icons.Default.Warning, null, modifier, tint = MaterialTheme.colorScheme.tertiary)
+        Match.Status.MISSING -> if (downloads) Icon(painterResource(R.drawable.ic_download), null, modifier)
+            else Icon(Icons.Default.Close, null, modifier, tint = MaterialTheme.colorScheme.error)
+    }
+}

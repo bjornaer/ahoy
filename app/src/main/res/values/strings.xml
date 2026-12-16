@@ -224,4 +224,10 @@
     <string name="wifi_code">Code: %1$s</string>
     <string name="wifi_keep_open">Drop songs on the page; they appear below as they arrive. Keep this screen open: the page stops when you leave it or after 10 minutes without uploads.</string>
     <string name="wifi_trusted_network">Use a trusted network. The page isn\'t encrypted, so others on the same Wi-Fi could see what you send.</string>
+    <string name="missing_will_download">Not here yet: will download</string>
+    <string name="in_library">In library</string>
+    <string name="stop_preview">Stop preview</string>
+    <string name="paste">Paste</string>
+    <string name="shared_link_unsupported">Ahoy can import Spotify and YouTube links. This share had neither.</string>
+    <string name="n_of_m_in_library">%1$d of %2$d in library</string>
 </resources>

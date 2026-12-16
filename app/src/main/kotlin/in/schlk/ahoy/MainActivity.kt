@@ -60,6 +60,7 @@ class MainActivity : ComponentActivity() {
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller by mutableStateOf<MediaController?>(null)
     private var sharedAudio by mutableStateOf<List<Uri>>(emptyList())
+    private var sharedLink by mutableStateOf<SharedLink?>(null)
     // Set by a tap on the download notification; the UI moves to the Downloads tab and clears it.
     private var openDownloads by mutableStateOf(false)
 
@@ -115,6 +116,9 @@ class MainActivity : ComponentActivity() {
                         var freeQuery by rememberSaveable { mutableStateOf("") }
                         var freeEntryId by rememberSaveable { mutableStateOf<String?>(null) }
                         val activeDownloads by library.activeDownloadCount.collectAsStateWithLifecycle(0)
+                        LaunchedEffect(sharedLink) {
+                            sharedLink?.let { importService = it.service; screen = Screen.STREAM_IMPORT }
+                        }
                         LaunchedEffect(openDownloads) {
                             if (openDownloads) {
                                 screen = Screen.DOWNLOADS
@@ -152,6 +156,8 @@ class MainActivity : ComponentActivity() {
                                             library,
                                             back = { screen = Screen.SONGS },
                                             openPlaylist = { playlistId = it; screen = Screen.PLAYLIST },
+                                            sharedLink = sharedLink?.takeIf { it.service == importService }?.url,
+                                            onSharedLinkUsed = { sharedLink = null },
                                             urlProvider = when (importService) {
                                                 ImportService.SPOTIFY -> spotifyProvider
                                                 ImportService.YOUTUBE -> youtubeProvider
@@ -246,7 +252,16 @@ class MainActivity : ComponentActivity() {
         intent.clipData?.let { clip ->
             for (index in 0 until clip.itemCount) clip.getItemAt(index).uri?.let(streams::add)
         }
-        if (streams.isEmpty()) return
+        if (streams.isEmpty()) {
+            if (intent.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
+                val text = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+                sharedLink = sharedLinkFrom(text)
+                if (sharedLink == null) Toast.makeText(this, R.string.shared_link_unsupported, Toast.LENGTH_LONG).show()
+                intent.action = Intent.ACTION_MAIN
+                intent.removeExtra(Intent.EXTRA_TEXT)
+            }
+            return
+        }
         sharedAudio = streams.distinct()
         // Do not ingest the same grant again after rotation or process recreation.
         intent.action = Intent.ACTION_MAIN
@@ -274,5 +289,19 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val ACTION_OPEN_DOWNLOADS = "in.schlk.ahoy.OPEN_DOWNLOADS"
+    }
+}
+
+data class SharedLink(val service: ImportService, val url: String)
+
+/** Apps share "Listen to X on Spotify: https://…" or a bare youtu.be link; only the URL and its service matter. */
+internal fun sharedLinkFrom(text: String): SharedLink? {
+    val url = Regex("""https?://\S+""").find(text)?.value ?: return null
+    val host = runCatching { java.net.URI(url).host?.lowercase() }.getOrNull() ?: return null
+    fun on(domain: String) = host == domain || host.endsWith(".$domain")
+    return when {
+        host == "open.spotify.com" -> SharedLink(ImportService.SPOTIFY, url)
+        on("youtube.com") || on("youtu.be") -> SharedLink(ImportService.YOUTUBE, url)
+        else -> null
     }
 }
