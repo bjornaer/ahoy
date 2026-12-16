@@ -78,6 +78,9 @@ data class PlaylistEntry(
     @ColumnInfo(name = "wanted_album") val wantedAlbum: String? = null,
     @ColumnInfo(name = "wanted_duration_ms") val wantedDurationMs: Long? = null,
     @ColumnInfo(name = "wanted_isrc") val wantedIsrc: String? = null,
+    @ColumnInfo(name = "wanted_source") val wantedSource: String? = null,
+    @ColumnInfo(name = "wanted_remote_id") val wantedRemoteId: String? = null,
+    @ColumnInfo(name = "wanted_page_url") val wantedPageUrl: String? = null,
     @ColumnInfo(name = "expires_at") val expiresAt: Long? = null,
 )
 
@@ -201,6 +204,9 @@ interface LibraryDao {
     @Query("SELECT * FROM playlist WHERE name = :name") suspend fun playlistByName(name: String): Playlist?
     @Query("DELETE FROM playlist WHERE id = :id") suspend fun deletePlaylist(id: String)
 
+    @Query("SELECT * FROM playlist_entry WHERE id = :id")
+    suspend fun entry(id: String): PlaylistEntry?
+
     @Query("SELECT * FROM playlist_entry WHERE playlist_id = :playlistId ORDER BY position")
     suspend fun entries(playlistId: String): List<PlaylistEntry>
 
@@ -227,7 +233,7 @@ interface LibraryDao {
 
 @Database(
     entities = [Song::class, Playlist::class, PlaylistEntry::class, DuplicateDecision::class, ImportJob::class, Journal::class],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class AhoyDb : RoomDatabase() {
@@ -237,6 +243,14 @@ abstract class AhoyDb : RoomDatabase() {
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE journal ADD COLUMN provenance TEXT")
+            }
+        }
+
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE playlist_entry ADD COLUMN wanted_source TEXT")
+                db.execSQL("ALTER TABLE playlist_entry ADD COLUMN wanted_remote_id TEXT")
+                db.execSQL("ALTER TABLE playlist_entry ADD COLUMN wanted_page_url TEXT")
             }
         }
     }

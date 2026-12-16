@@ -1,5 +1,8 @@
 package `in`.schlk.ahoy
 
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +43,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -58,7 +62,7 @@ private fun playlistProblem(p: LibraryException.Problem) =
     if (p == LibraryException.Problem.NAME_TAKEN) R.string.error_playlist_taken else problemText(p)
 
 /** A song row in a playlist plays only if it has a file to open. */
-private fun EntryWithSong.playable() = song != null && song!!.state != SongState.TRASHED
+private fun EntryWithSong.playable() = song?.state == SongState.PRESENT
 
 /** Name prompt for new and renamed playlists; [submit] throws LibraryException to show an error. */
 @Composable
@@ -194,7 +198,14 @@ fun PlaylistsScreen(library: Library, open: (String) -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PlaylistScreen(library: Library, playlistId: String, play: (ids: List<String>, index: Int) -> Unit, back: () -> Unit) {
+fun PlaylistScreen(
+    library: Library,
+    playlistId: String,
+    play: (ids: List<String>, index: Int) -> Unit,
+    back: () -> Unit,
+    addFromComputer: () -> Unit,
+) {
+    val context = LocalContext.current
     val playlists by library.playlists.collectAsStateWithLifecycle(emptyList())
     val name = playlists.firstOrNull { it.playlist.id == playlistId }?.playlist?.name.orEmpty()
     val stored by remember(playlistId) { library.entries(playlistId) }.collectAsStateWithLifecycle(emptyList())
@@ -204,6 +215,22 @@ fun PlaylistScreen(library: Library, playlistId: String, play: (ids: List<String
     val listState = rememberLazyListState()
     val reorder = rememberReorderableLazyListState(listState) { from, to ->
         rows = rows.toMutableList().apply { add(to.index, removeAt(from.index)) }
+    }
+    var pendingEntry by remember { mutableStateOf<EntryWithSong?>(null) }
+    val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val target = pendingEntry
+        pendingEntry = null
+        if (uri == null || target == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            try {
+                val file = copyUriToDirectory(context, uri, library.root.incoming, "phone-audio")
+                val song = library.ingest(file, null)
+                library.assignSong(target.entry.id, song.id)
+                Toast.makeText(context, R.string.song_added, Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) {
+                Toast.makeText(context, R.string.error_FILE_OPERATION_FAILED, Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     fun playFrom(row: EntryWithSong?) {
@@ -225,7 +252,8 @@ fun PlaylistScreen(library: Library, playlistId: String, play: (ids: List<String
             items(rows, key = { it.entry.id }) { row ->
                 ReorderableItem(reorder, key = row.entry.id) { dragging ->
                     val song = row.song
-                    val missing = !row.playable() || song?.state == SongState.MISSING
+                    val missing = !row.playable()
+                    var entryMenu by remember(row.entry.id) { mutableStateOf(false) }
                     Surface(color = if (dragging) MaterialTheme.colorScheme.surface else Color.Transparent, shadowElevation = if (dragging) 6.dp else 0.dp) {
                         Column {
                             ListItem(
@@ -245,8 +273,27 @@ fun PlaylistScreen(library: Library, playlistId: String, play: (ids: List<String
                                     Text(if (missing) "${stringResource(R.string.missing)} · $artist" else "$artist · ${formatDuration(song!!.durationMs)}", maxLines = 1)
                                 },
                                 trailingContent = {
-                                    IconButton(onClick = { scope.launch { library.removeEntries(playlistId, listOf(row.entry.id)) } }) {
-                                        Icon(Icons.Default.Close, stringResource(R.string.remove_from_playlist))
+                                    if (missing) {
+                                        Box {
+                                            IconButton(onClick = { entryMenu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.more)) }
+                                            DropdownMenu(expanded = entryMenu, onDismissRequest = { entryMenu = false }) {
+                                                DropdownMenuItem(text = { Text(stringResource(R.string.add_from_this_phone)) }, onClick = {
+                                                    entryMenu = false
+                                                    pendingEntry = row
+                                                    audioPicker.launch(arrayOf("audio/*"))
+                                                })
+                                                DropdownMenuItem(text = { Text(stringResource(R.string.add_from_computer)) }, onClick = { entryMenu = false; addFromComputer() })
+                                                DropdownMenuItem(text = { Text(stringResource(R.string.search_free_music)) }, enabled = false, onClick = {})
+                                                DropdownMenuItem(text = { Text(stringResource(R.string.remove_from_playlist)) }, onClick = {
+                                                    entryMenu = false
+                                                    scope.launch { library.removeEntries(playlistId, listOf(row.entry.id)) }
+                                                })
+                                            }
+                                        }
+                                    } else {
+                                        IconButton(onClick = { scope.launch { library.removeEntries(playlistId, listOf(row.entry.id)) } }) {
+                                            Icon(Icons.Default.Close, stringResource(R.string.remove_from_playlist))
+                                        }
                                     }
                                 },
                             )

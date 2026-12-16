@@ -1,6 +1,8 @@
 package `in`.schlk.ahoy
 
 import android.content.ComponentName
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.background
 import androidx.activity.SystemBarStyle
 import android.content.res.Configuration
@@ -41,11 +44,12 @@ import `in`.schlk.ahoy.library.Library
 import `in`.schlk.ahoy.library.ScanWorker
 import `in`.schlk.ahoy.player.PlaybackService
 
-enum class Screen { SONGS, SETTINGS, TRASH, PLAYLISTS, PLAYLIST, NOW_PLAYING, IMPORT, DUPLICATES }
+enum class Screen { SONGS, SETTINGS, TRASH, PLAYLISTS, PLAYLIST, NOW_PLAYING, IMPORT, STREAM_IMPORT, DUPLICATES }
 
 class MainActivity : ComponentActivity() {
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller by mutableStateOf<MediaController?>(null)
+    private var sharedAudio by mutableStateOf<List<Uri>>(emptyList())
 
     // The service skips the song; this only tells the user which one.
     private val errorToast = object : Player.Listener {
@@ -66,14 +70,25 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) ScanWorker.enqueue(this) // spec: scan when the app opens
         val library = Library.get(this)
+        consumeAudioIntent(intent)
         setContent {
             var themeId by rememberSaveable { mutableStateOf(savedTheme) }
             AhoyThemed(themeId) {
+                val shared = sharedAudio
+                LaunchedEffect(shared) {
+                    if (shared.isNotEmpty()) {
+                        val result = ingestAudioUris(this@MainActivity, library, shared)
+                        Toast.makeText(this@MainActivity, getString(R.string.shared_import_result, result.added, result.failed), Toast.LENGTH_SHORT).show()
+                        sharedAudio = emptyList()
+                    }
+                }
                 Box(Modifier.fillMaxSize().background(LocalGradient.current)) {
                     CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
                         var screen by rememberSaveable { mutableStateOf(Screen.SONGS) }
                         var playlistId by rememberSaveable { mutableStateOf<String?>(null) }
                         var beforeNowPlaying by rememberSaveable { mutableStateOf(Screen.SONGS) }
+                        var importService by rememberSaveable { mutableStateOf(ImportService.FILE) }
+                        var importReturn by rememberSaveable { mutableStateOf(Screen.SONGS) }
                         BackHandler(enabled = screen != Screen.SONGS) {
                             screen = when (screen) {
                                 Screen.TRASH -> Screen.SETTINGS
@@ -94,12 +109,35 @@ class MainActivity : ComponentActivity() {
                                 Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets.navigationBars)) {
                                     when (screen) {
                                         Screen.SETTINGS -> SettingsScreen(library, themeId, onTheme = { themeId = it; ThemeSetting.save(this@MainActivity, it) }, back = { screen = Screen.SONGS }, openTrash = { screen = Screen.TRASH })
-                                        Screen.IMPORT -> ImportScreen(library, back = { screen = Screen.SONGS }, done = { screen = Screen.DUPLICATES })
+                                        Screen.IMPORT -> ImportScreen(
+                                            library,
+                                            back = { screen = importReturn },
+                                            done = { screen = if (importReturn == Screen.PLAYLIST) Screen.PLAYLIST else Screen.DUPLICATES },
+                                        )
+                                        Screen.STREAM_IMPORT -> StreamingImportScreen(
+                                            importService,
+                                            library,
+                                            back = { screen = Screen.SONGS },
+                                            openPlaylist = { playlistId = it; screen = Screen.PLAYLIST },
+                                        )
                                         Screen.DUPLICATES -> DuplicatesScreen(library, play, back = { screen = Screen.SONGS })
                                         Screen.TRASH -> TrashScreen(library, back = { screen = Screen.SETTINGS })
                                         Screen.PLAYLISTS -> PlaylistsScreen(library, open = { playlistId = it; screen = Screen.PLAYLIST })
-                                        Screen.PLAYLIST -> PlaylistScreen(library, playlistId.orEmpty(), play, back = { screen = Screen.PLAYLISTS })
-                                        else -> SongsScreen(library, play, openSettings = { screen = Screen.SETTINGS }, openImport = { screen = Screen.IMPORT }, openDuplicates = { screen = Screen.DUPLICATES })
+                                        Screen.PLAYLIST -> PlaylistScreen(
+                                            library,
+                                            playlistId.orEmpty(),
+                                            play,
+                                            back = { screen = Screen.PLAYLISTS },
+                                            addFromComputer = { importReturn = Screen.PLAYLIST; screen = Screen.IMPORT },
+                                        )
+                                        else -> SongsScreen(
+                                            library,
+                                            play,
+                                            openSettings = { screen = Screen.SETTINGS },
+                                            openImport = { importReturn = Screen.SONGS; screen = Screen.IMPORT },
+                                            openStreaming = { importService = it; screen = Screen.STREAM_IMPORT },
+                                            openDuplicates = { screen = Screen.DUPLICATES },
+                                        )
                                     }
                                 }
                                 if (player != null && rememberPlayerSnapshot(player).hasQueue) {
@@ -107,7 +145,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                                     NavigationBarItem(
-                                        selected = screen in setOf(Screen.SONGS, Screen.SETTINGS, Screen.TRASH, Screen.IMPORT, Screen.DUPLICATES),
+                                        selected = screen in setOf(Screen.SONGS, Screen.SETTINGS, Screen.TRASH, Screen.IMPORT, Screen.STREAM_IMPORT, Screen.DUPLICATES),
                                         onClick = { screen = Screen.SONGS },
                                         icon = { Icon(Icons.Default.Home, null) },
                                         label = { Text(stringResource(R.string.songs)) },
@@ -125,6 +163,30 @@ class MainActivity : ComponentActivity() {
             }
         }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        consumeAudioIntent(intent)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun consumeAudioIntent(intent: Intent) {
+        val streams = mutableListOf<Uri>()
+        when (intent.action) {
+            Intent.ACTION_SEND -> (intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri)?.let(streams::add)
+            Intent.ACTION_SEND_MULTIPLE -> intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)?.let(streams::addAll)
+        }
+        intent.clipData?.let { clip ->
+            for (index in 0 until clip.itemCount) clip.getItemAt(index).uri?.let(streams::add)
+        }
+        if (streams.isEmpty()) return
+        sharedAudio = streams.distinct()
+        // Do not ingest the same grant again after rotation or process recreation.
+        intent.action = Intent.ACTION_MAIN
+        intent.removeExtra(Intent.EXTRA_STREAM)
+        intent.clipData = null
     }
 
     override fun onStart() {

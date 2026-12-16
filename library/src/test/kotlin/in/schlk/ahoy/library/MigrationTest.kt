@@ -36,4 +36,26 @@ class MigrationTest {
         }
         context.deleteDatabase(name)
     }
+
+    @Test fun wantedProviderIdentityIsAddedWithoutLosingEntries() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val name = "migration-provider-test"
+        context.deleteDatabase(name)
+        helper.createDatabase(name, 2).apply {
+            execSQL("INSERT INTO playlist (id, name, created_at, updated_at) VALUES ('p', 'Mix', 1, 1)")
+            execSQL("INSERT INTO playlist_entry (id, playlist_id, position, wanted_title) VALUES ('e', 'p', 0, 'Song')")
+            close()
+        }
+        helper.runMigrationsAndValidate(name, 3, true, AhoyDb.MIGRATION_2_3).apply {
+            query("SELECT wanted_title, wanted_source, wanted_remote_id, wanted_page_url FROM playlist_entry WHERE id = 'e'").use {
+                it.moveToFirst()
+                assertEquals("Song", it.getString(0))
+                assertNull(it.getString(1))
+                assertNull(it.getString(2))
+                assertNull(it.getString(3))
+            }
+            close()
+        }
+        context.deleteDatabase(name)
+    }
 }

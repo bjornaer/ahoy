@@ -91,4 +91,31 @@
         <item quantity="many">%d posibles duplicados</item>
         <item quantity="other">%d posibles duplicados</item>
     </plurals>
+    <string name="playlist_from_file">Lista desde un archivo (CSV, M3U)</string>
+    <string name="spotify" translatable="false">Spotify</string>
+    <string name="youtube" translatable="false">YouTube</string>
+    <string name="free_music">Música libre</string>
+    <string name="paste_playlist_or_song_url">Pega la URL de una lista o canción</string>
+    <string name="load_url">Cargar URL</string>
+    <string name="choose_spotify_export">Elige el JSON o ZIP de datos de tu cuenta de Spotify</string>
+    <string name="choose_playlist_file">Elegir archivo de lista</string>
+    <string name="no_playlists_found">No se encontraron listas.</string>
+    <string name="match_songs">Buscar coincidencias</string>
+    <string name="playlist_name">Nombre de la lista</string>
+    <string name="merge_into_existing">Combinar con la lista existente</string>
+    <string name="import_match_counts">%1$d coincidentes · %2$d dudosas · %3$d faltantes</string>
+    <string name="matched_to">Coincide con %1$s</string>
+    <string name="uncertain_use">Usar esta coincidencia: %1$s</string>
+    <string name="create_playlists">Crear listas</string>
+    <string name="streaming_import_notice_title">Antes de importar</string>
+    <string name="streaming_import_notice">Ahoy copia la lista de canciones de tu lista y puede descargar el audio que elijas. Funciona completamente en tu teléfono y no está conectado con este servicio ni avalado por él. Añade solo archivos de audio que tengas derecho a usar. Eres responsable de los archivos que añadas y de cumplir las condiciones del servicio. Sé prudente.</string>
+    <string name="got_it">Entendido</string>
+    <string name="show_streaming_notices">Mostrar de nuevo los avisos de importación</string>
+    <string name="error_import_link">No se pudo leer ese enlace. Revísalo e inténtalo de nuevo.</string>
+    <string name="error_import_file">No se pudo leer ese archivo de lista.</string>
+    <string name="add_from_this_phone">Añadir desde este teléfono</string>
+    <string name="add_from_computer">Añadir desde el ordenador</string>
+    <string name="search_free_music">Buscar música libre</string>
+    <string name="song_added">Canción añadida a la lista</string>
+    <string name="shared_import_result">%1$d canciones añadidas · %2$d fallidas</string>
 </resources>

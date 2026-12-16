@@ -242,6 +242,7 @@ class Library(
             val want = WantedTrack(
                 title = entry.wantedTitle!!, artist = entry.wantedArtist.orEmpty(),
                 album = entry.wantedAlbum, durationMs = entry.wantedDurationMs, isrc = entry.wantedIsrc,
+                source = entry.wantedSource, remoteId = entry.wantedRemoteId, pageUrl = entry.wantedPageUrl,
             )
             val match = matchTrack(want, present)
             if (match.status == Match.Status.MATCHED && match.song != null) dao.setEntrySong(entry.id, match.song.id)
@@ -307,7 +308,7 @@ class Library(
         val id = existing?.id ?: newId()
         val timestamp = now()
         db.withTransaction {
-            if (existing == null) dao.insert(Playlist(id, playlistName, timestamp, timestamp))
+            if (existing == null) dao.insert(Playlist(id, playlistName, timestamp, timestamp, source = tracks.firstOrNull()?.first?.source))
             var position = dao.entryCount(id)
             for ((want, songId) in tracks) {
                 if (songId != null && dao.song(songId)?.state != SongState.PRESENT) fail(LibraryException.Problem.NOT_FOUND)
@@ -315,12 +316,24 @@ class Library(
                     id = newId(), playlistId = id, position = position++, songId = songId,
                     wantedTitle = want.title, wantedArtist = want.artist, wantedAlbum = want.album,
                     wantedDurationMs = want.durationMs, wantedIsrc = want.isrc,
+                    wantedSource = want.source, wantedRemoteId = want.remoteId, wantedPageUrl = want.pageUrl,
                 ))
             }
             dao.playlist(id)?.let { dao.update(it.copy(updatedAt = timestamp)) }
         }
         syncPlaylistFiles()
         id
+    }
+
+    /** Links a wanted entry to a file the user or a download has just supplied. */
+    suspend fun assignSong(entryId: String, songId: String) = locked {
+        val entry = dao.entry(entryId) ?: fail(LibraryException.Problem.NOT_FOUND)
+        if (dao.song(songId)?.state != SongState.PRESENT) fail(LibraryException.Problem.NOT_FOUND)
+        db.withTransaction {
+            dao.setEntrySong(entryId, songId)
+            dao.playlist(entry.playlistId)?.let { dao.update(it.copy(updatedAt = now())) }
+        }
+        writePlaylistFile(entry.playlistId)
     }
 
     suspend fun removeEntries(playlistId: String, entryIds: List<String>) = locked {
@@ -479,7 +492,9 @@ class Library(
         }
 
         private fun create(app: Context) = Library(
-            db = Room.databaseBuilder(app, AhoyDb::class.java, "ahoy.db").addMigrations(AhoyDb.MIGRATION_1_2).build(),
+            db = Room.databaseBuilder(app, AhoyDb::class.java, "ahoy.db")
+                .addMigrations(AhoyDb.MIGRATION_1_2, AhoyDb.MIGRATION_2_3)
+                .build(),
             root = MediaDirsRoot(app),
             readTags = ::readTags,
             writeTitle = ::writeTitle,

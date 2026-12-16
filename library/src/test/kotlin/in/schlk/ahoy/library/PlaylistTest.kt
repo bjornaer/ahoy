@@ -142,10 +142,21 @@ class PlaylistTest {
     @Test fun importPlaylistMergeAppendsWithoutDroppingWantedMetadata() = runBlocking {
         val existing = song("a.mp3")
         val p = lib.importPlaylist("Mix", listOf(WantedTrack("One", "Artist", null, null, null) to existing), null)
-        lib.importPlaylist("Ignored", listOf(WantedTrack("Two", "Artist", null, null, null) to null), p)
+        lib.importPlaylist("Ignored", listOf(WantedTrack("Two", "Artist", null, null, null, "SPOTIFY", "spotify:track:two", "https://open.spotify.com/track/two") to null), p)
         val entries = dao.entries(p)
         assertEquals(listOf(existing, null), entries.map { it.songId })
         assertEquals(listOf("One", "Two"), entries.map { it.wantedTitle })
         assertEquals(listOf(0, 1), entries.map { it.position })
+        assertEquals("SPOTIFY", entries[1].wantedSource)
+        assertEquals("spotify:track:two", entries[1].wantedRemoteId)
+        assertEquals("https://open.spotify.com/track/two", entries[1].wantedPageUrl)
+    }
+
+    @Test fun assignSongLinksAnExistingWantedEntry() = runBlocking {
+        val p = lib.importPlaylist("Mix", listOf(WantedTrack("T a", "Art", null, 61_000, null) to null), null)
+        val id = song("a.mp3")
+        lib.assignSong(dao.entries(p).single().id, id)
+        assertEquals(id, dao.entries(p).single().songId)
+        assertFalse(m3u("Mix").contains("# missing:"))
     }
 }

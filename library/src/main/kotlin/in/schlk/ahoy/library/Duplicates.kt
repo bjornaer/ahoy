@@ -25,6 +25,9 @@ data class WantedTrack(
     val album: String?,
     val durationMs: Long?,
     val isrc: String?,
+    val source: String? = null,
+    val remoteId: String? = null,
+    val pageUrl: String? = null,
 )
 
 data class Match(val status: Status, val song: Song? = null) {

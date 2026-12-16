@@ -93,7 +93,14 @@ fun formatDuration(ms: Long): String = (ms / 1000).let { "%d:%02d".format(it / 6
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-fun SongsScreen(library: Library, play: (ids: List<String>, index: Int) -> Unit, openSettings: () -> Unit, openImport: () -> Unit, openDuplicates: () -> Unit) {
+fun SongsScreen(
+    library: Library,
+    play: (ids: List<String>, index: Int) -> Unit,
+    openSettings: () -> Unit,
+    openImport: () -> Unit,
+    openStreaming: (ImportService) -> Unit,
+    openDuplicates: () -> Unit,
+) {
     val songs by library.songs.collectAsStateWithLifecycle(emptyList())
     var query by rememberSaveable { mutableStateOf("") }
     var sort by rememberSaveable { mutableStateOf(SortBy.TITLE) }
@@ -158,7 +165,6 @@ fun SongsScreen(library: Library, play: (ids: List<String>, index: Int) -> Unit,
                     colors = barColors(),
                     title = { Text(stringResource(R.string.songs)) },
                     actions = {
-                        // Import sources live in this menu; step 7 adds streaming services and free music here.
                         Box {
                             OutlinedButton(onClick = { importMenu = true }, colors = onGradientButtonColors()) {
                                 Icon(painterResource(R.drawable.ic_download), null, Modifier.size(18.dp))
@@ -167,6 +173,11 @@ fun SongsScreen(library: Library, play: (ids: List<String>, index: Int) -> Unit,
                             }
                             DropdownMenu(expanded = importMenu, onDismissRequest = { importMenu = false }) {
                                 DropdownMenuItem(text = { Text(stringResource(R.string.from_computer)) }, onClick = { importMenu = false; openImport() })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.playlist_from_file)) }, onClick = { importMenu = false; openStreaming(ImportService.FILE) })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.spotify)) }, onClick = { importMenu = false; openStreaming(ImportService.SPOTIFY) })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.youtube)) }, onClick = { importMenu = false; openStreaming(ImportService.YOUTUBE) })
+                                // Enabled by the free-source stage, after its catalogue clients are installed.
+                                DropdownMenuItem(text = { Text(stringResource(R.string.free_music)) }, enabled = false, onClick = {})
                             }
                         }
                         Spacer(Modifier.width(8.dp))
@@ -331,6 +342,7 @@ fun SettingsScreen(library: Library, themeId: String, onTheme: (String) -> Unit,
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var scanning by remember { mutableStateOf(false) }
+    var showNotices by remember { mutableStateOf(false) }
     Scaffold(containerColor = Color.Transparent, topBar = {
         TopAppBar(
             colors = barColors(),
@@ -351,8 +363,17 @@ fun SettingsScreen(library: Library, themeId: String, onTheme: (String) -> Unit,
                     Toast.makeText(context, R.string.rebuilt_playlists, Toast.LENGTH_SHORT).show()
                 }
             }) { Text(stringResource(R.string.rebuild_playlists)) }
+            OutlinedButton(onClick = { showNotices = true }, colors = onGradientButtonColors()) {
+                Text(stringResource(R.string.show_streaming_notices))
+            }
             Text(stringResource(R.string.uninstall_warning), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(12.dp))
         }
+    }
+    if (showNotices) {
+        StreamingNoticeDialog(onDone = {
+            ImportSettings.resetNotices(context)
+            showNotices = false
+        })
     }
 }
 
