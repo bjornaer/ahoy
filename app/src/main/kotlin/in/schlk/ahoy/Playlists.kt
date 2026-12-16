@@ -9,10 +9,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -42,9 +44,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -163,6 +166,9 @@ fun PlaylistsScreen(library: Library, open: (String) -> Unit) {
                 var menu by remember { mutableStateOf(false) }
                 ListItem(
                     colors = rowColors(),
+                    leadingContent = {
+                        PlaylistMosaic(library, summary.playlist.id, summary.count, Modifier.size(56.dp).clip(RoundedCornerShape(6.dp)))
+                    },
                     headlineContent = { Text(summary.playlist.name, maxLines = 1) },
                     supportingContent = { Text(pluralStringResource(R.plurals.n_songs, summary.count, summary.count)) },
                     trailingContent = {
