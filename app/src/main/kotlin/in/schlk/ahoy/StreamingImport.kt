@@ -324,7 +324,7 @@ fun StreamingImportScreen(
                                                     val wanted = track.wanted(provider!!.id)
                                                     ImportTrack(wanted, `in`.schlk.ahoy.library.matchTrack(wanted, songs))
                                                 }
-                                                PlaylistDraft(remote, remote.name, tracks)
+                                                PlaylistDraft(remote, library.suggestPlaylistName(remote.name), tracks)
                                             }
                                         }
                                         step = ImportStep.SUMMARY

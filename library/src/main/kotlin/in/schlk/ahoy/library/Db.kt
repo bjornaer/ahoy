@@ -237,6 +237,9 @@ interface LibraryDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(job: DownloadJob)
 
+    @Query("UPDATE download_job SET state = 'failed', error = :reason WHERE state IN ('queued', 'running')")
+    suspend fun failPendingDownloads(reason: String)
+
     @Query("UPDATE download_job SET state = 'queued' WHERE state = 'running'")
     suspend fun requeueRunningDownloads()
 
@@ -245,7 +248,7 @@ interface LibraryDao {
 
     // A running job is the worker's; it is never deleted under it.
     @Query("DELETE FROM download_job WHERE id = :id AND state != 'running'")
-    suspend fun deleteDownload(id: String)
+    suspend fun deleteDownload(id: String): Int
 
     @Query("DELETE FROM download_job WHERE state = 'done'")
     suspend fun clearFinishedDownloads()

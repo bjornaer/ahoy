@@ -57,6 +57,7 @@ import `in`.schlk.ahoy.library.Song
 import `in`.schlk.ahoy.library.WantedTrack
 import `in`.schlk.ahoy.library.matchTrack
 import kotlinx.coroutines.CancellationException
+import `in`.schlk.ahoy.library.DOWNLOAD_CANCELLED
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -188,6 +189,7 @@ private fun DownloadJob.refusedByYouTube() =
 @Composable
 internal fun readableDownloadError(error: String?): String = when {
     error == null -> stringResource(R.string.download_failed)
+    error == DOWNLOAD_CANCELLED -> stringResource(R.string.download_cancelled)
     "403" in error -> stringResource(R.string.error_youtube_refused)
     "Errno 7" in error || "Unable to resolve host" in error || "No address associated" in error -> stringResource(R.string.error_no_network)
     else -> error

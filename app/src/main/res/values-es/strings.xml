@@ -242,4 +242,12 @@
     <string name="section_keys">Claves opcionales</string>
     <string name="section_about">Acerca de</string>
     <string name="save_keys">Guardar claves</string>
+    <string name="download_cancelled">Cancelada</string>
+    <string name="cancel_all">Cancelar todo</string>
+    <string name="downloads_finished_with_failures">Descargas terminadas. Añadidas: %1$d · fallidas: %2$d</string>
+    <plurals name="downloads_finished">
+        <item quantity="one">Descarga terminada: %d canción añadida</item>
+        <item quantity="many">Descargas terminadas: %d canciones añadidas</item>
+        <item quantity="other">Descargas terminadas: %d canciones añadidas</item>
+    </plurals>
 </resources>

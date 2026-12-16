@@ -154,7 +154,7 @@ fun FreeMusicScreen(
                         pageUrl = track.pageUrl,
                     ) to null
                 }
-                val id = library.importPlaylist(track.title, entries, null)
+                val id = library.importPlaylist(library.suggestPlaylistName(track.title), entries, null)
                 val entryIds = library.entriesNow(id).map { it.id }
                 albumFiles.forEachIndexed { index, file ->
                     queueFreeDownload(library, track, file, entryIds.getOrNull(index))

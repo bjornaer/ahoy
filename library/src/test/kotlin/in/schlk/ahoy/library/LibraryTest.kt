@@ -270,4 +270,17 @@ class LibraryTest {
         lib.restoreEntry(removed) // a second Undo tap must not duplicate it
         assertEquals(3, lib.entriesNow(id).size)
     }
+
+    @Test fun cancelKeepsPartialFilesUntilTheJobIsRemoved() = runBlocking {
+        val job = DownloadJob(id = "j1", source = "internet_archive", url = "https://archive.org/x.mp3", allowedHosts = "archive.org",
+            format = "mp3", title = "X", artist = "A", createdAt = 1, state = "queued")
+        lib.upsert(job)
+        val part = File(root.incoming.apply { mkdirs() }, "j1.part").apply { writeText("half") }
+        lib.cancelPendingDownloads()
+        assertEquals("failed", lib.downloadJob("j1")?.state)
+        assertEquals(DOWNLOAD_CANCELLED, lib.downloadJob("j1")?.error)
+        assertTrue(part.exists()) // Retry resumes from it
+        lib.deleteDownload("j1")
+        assertFalse(part.exists())
+    }
 }

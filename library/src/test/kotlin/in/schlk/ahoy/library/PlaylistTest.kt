@@ -168,4 +168,15 @@ class PlaylistTest {
         assertEquals(id, dao.entries(p).single().songId)
         assertFalse(m3u("Mix").contains("# missing:"))
     }
+
+    @Test fun suggestedNamesAreValidAndFree() = runBlocking {
+        assertEquals("Sermon - Set Apart", lib.suggestPlaylistName("Sermon: Set Apart"))
+        assertEquals("AC-DC Live", lib.suggestPlaylistName("AC/DC Live?"))
+        lib.createPlaylist("Road trip")
+        assertEquals("Road trip (2)", lib.suggestPlaylistName("Road trip"))
+        assertEquals("Playlist", lib.suggestPlaylistName(" ??? "))
+        val long = lib.suggestPlaylistName("x".repeat(500))
+        lib.createPlaylist(long) // must not throw NAME_TOO_LONG
+        Unit
+    }
 }

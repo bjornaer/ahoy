@@ -65,8 +65,13 @@ class Library(
     suspend fun upsert(job: DownloadJob) = dao.upsert(job)
     suspend fun pendingDownloads() = dao.pendingDownloads()
     suspend fun requeueRunningDownloads() = dao.requeueRunningDownloads()
+    /** Stop everything waiting: the jobs stay listed as failed with [DOWNLOAD_CANCELLED], so Retry brings them back. */
+    suspend fun cancelPendingDownloads() = dao.failPendingDownloads(DOWNLOAD_CANCELLED)
     suspend fun setDownloadProgress(id: String, done: Long, total: Long?) = dao.setDownloadProgress(id, done, total)
-    suspend fun deleteDownload(id: String) = dao.deleteDownload(id)
+    /** A cancelled or failed job keeps its partial file for Retry to resume; removing the job removes that too. */
+    suspend fun deleteDownload(id: String) {
+        if (dao.deleteDownload(id) > 0) File(root.incoming, "$id.part").delete()
+    }
     suspend fun clearFinishedDownloads() = dao.clearFinishedDownloads()
     suspend fun songByFileName(name: String) = dao.songByName(name)
 
@@ -421,6 +426,21 @@ class Library(
 
     private fun playlistFile(name: String) = File(root.playlists, "$name.m3u8")
 
+    /**
+     * A valid, unused playlist name close to [raw], for names Ahoy makes up itself (an album's title,
+     * a remote playlist's name): "Sermon: Easter" becomes "Sermon - Easter", a taken one gets " (2)".
+     */
+    suspend fun suggestPlaylistName(raw: String): String {
+        var base = raw.replace(":", " -").replace('/', '-').replace('\\', '-')
+            .filter { it !in BAD_CHARACTERS && it >= ' ' }.replace(Regex("\\s+"), " ").trim()
+        while ("$base (99).m3u8".toByteArray(Charsets.UTF_8).size > 200) base = base.dropLast(1).trimEnd()
+        if (base.isEmpty()) base = "Playlist"
+        var candidate = base
+        var n = 1
+        while (dao.playlistByName(candidate) != null) candidate = "$base (${++n})"
+        return candidate
+    }
+
     private fun checkedPlaylistName(name: String): String {
         val n = name.trim()
         checkName(n, "$n.m3u8") // the name is also a file name
@@ -625,3 +645,6 @@ private fun sha256(f: File): String {
     }
     return digest.digest().joinToString("") { "%02x".format(it) }
 }
+
+/** The error a download job gets when the user cancels the queue. */
+const val DOWNLOAD_CANCELLED = "cancelled"

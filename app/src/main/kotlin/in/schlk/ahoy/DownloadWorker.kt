@@ -1,6 +1,12 @@
 package `in`.schlk.ahoy
 
 import android.app.NotificationChannel
+import kotlinx.coroutines.CoroutineScope
+import androidx.work.await
+import androidx.core.content.ContextCompat
+import android.content.pm.PackageManager
+import android.content.BroadcastReceiver
+import android.Manifest
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -188,6 +194,8 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 setForeground(foregroundInfo(text))
             }
         }
+        var added = 0
+        var failed = 0
         val semaphore = Semaphore(2)
         // YouTube refuses bursts, so Spotify/YouTube jobs go one at a time with a pause between them.
         val streamingGate = Semaphore(1)
@@ -211,17 +219,39 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                         if (acquirer == null) run() else streamingGate.withPermit { run().also { delay(STREAMING_PAUSE_MS) } }
                     }
                 }.awaitAll()
+                added += outcomes.count { it == DownloadOutcome.SUCCESS }
+                failed += outcomes.count { it == DownloadOutcome.FAILED }
                 if (DownloadOutcome.RETRY in outcomes) return@withContext Result.retry()
             }
         } finally {
             ticker.cancel()
         }
+        notifyFinished(added, failed)
         Result.success()
+    }
+
+    /** The progress notification goes away with the worker; this one says how it ended. */
+    private fun notifyFinished(added: Int, failed: Int) {
+        if (added + failed == 0) return
+        if (ContextCompat.checkSelfPermission(applicationContext, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val resources = applicationContext.resources
+        val title = if (failed == 0) resources.getQuantityString(R.plurals.downloads_finished, added, added)
+            else resources.getString(R.string.downloads_finished_with_failures, added, failed)
+        val notification = NotificationCompat.Builder(applicationContext, WORK_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle(title)
+            .setContentIntent(openApp(applicationContext, DONE_NOTIFICATION_ID, MainActivity.ACTION_OPEN_DOWNLOADS))
+            .setAutoCancel(true)
+            .build()
+        applicationContext.getSystemService(NotificationManager::class.java).notify(DONE_NOTIFICATION_ID, notification)
     }
 
     private fun foregroundInfo(text: String) = workForeground(
         applicationContext, NOTIFICATION_ID, applicationContext.getString(R.string.notification_downloads_title), text,
         MainActivity.ACTION_OPEN_DOWNLOADS, android.R.drawable.stat_sys_download,
+        cancel = PendingIntent.getBroadcast(
+            applicationContext, 0, Intent(applicationContext, CancelDownloadsReceiver::class.java), PendingIntent.FLAG_IMMUTABLE,
+        ),
     )
 
     companion object {
@@ -229,7 +259,15 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         const val SOURCE_YOUTUBE = "youtube"
         private const val STREAMING_PAUSE_MS = 2_000L
         private const val NOTIFICATION_ID = 42
+        private const val DONE_NOTIFICATION_ID = 45
         private const val WORK_NAME = "free-music-downloads"
+
+        /** The notification's Cancel: no more downloads until the user retries them. */
+        suspend fun cancelAll(context: Context) {
+            // ponytail: a job the worker is writing at this moment can still land as queued; Retry/next start picks it up.
+            WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME).await()
+            Library.get(context).cancelPendingDownloads()
+        }
 
         /** Call once after queueing a batch of jobs. */
         fun enqueue(context: Context) {
@@ -249,25 +287,37 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
 internal const val WORK_CHANNEL_ID = "downloads"
 
 /** A low-importance ongoing notification for a long-running worker; tapping it opens the app ([action] picks the tab). */
-internal fun workForeground(context: Context, id: Int, title: String, text: String, action: String?, icon: Int): ForegroundInfo {
+internal fun workForeground(context: Context, id: Int, title: String, text: String, action: String?, icon: Int, cancel: PendingIntent? = null): ForegroundInfo {
     val manager = context.getSystemService(NotificationManager::class.java)
     manager.createNotificationChannel(NotificationChannel(WORK_CHANNEL_ID, context.getString(R.string.downloads), NotificationManager.IMPORTANCE_LOW))
-    val open = PendingIntent.getActivity(
-        context,
-        id,
-        Intent(context, MainActivity::class.java).setAction(action),
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-    )
     val notification = NotificationCompat.Builder(context, WORK_CHANNEL_ID)
         .setSmallIcon(icon)
         .setContentTitle(title)
         .setContentText(text)
-        .setContentIntent(open)
+        .setContentIntent(openApp(context, id, action))
         .setOngoing(true)
+        .apply { if (cancel != null) addAction(0, context.getString(R.string.cancel_all), cancel) }
         .build()
     return if (Build.VERSION.SDK_INT >= 34) {
         ForegroundInfo(id, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
     } else {
         ForegroundInfo(id, notification)
+    }
+}
+
+private fun openApp(context: Context, requestCode: Int, action: String?) = PendingIntent.getActivity(
+    context,
+    requestCode,
+    Intent(context, MainActivity::class.java).setAction(action),
+    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+)
+
+/** Cancel on the download notification. Not exported: only our own PendingIntent reaches it. */
+class CancelDownloadsReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try { DownloadWorker.cancelAll(context.applicationContext) } finally { pending.finish() }
+        }
     }
 }
