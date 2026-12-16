@@ -97,7 +97,7 @@
     <string name="free_music">Música libre</string>
     <string name="paste_playlist_or_song_url">Pega la URL de una lista o canción</string>
     <string name="load_url">Cargar URL</string>
-    <string name="choose_spotify_export">Elige el JSON o ZIP de datos de tu cuenta de Spotify</string>
+    <string name="choose_spotify_export">Elegir CSV de Exportify o exportación de datos de Spotify (JSON, ZIP)</string>
     <string name="choose_playlist_file">Elegir archivo de lista</string>
     <string name="no_playlists_found">No se encontraron listas.</string>
     <string name="match_songs">Buscar coincidencias</string>
@@ -207,7 +207,7 @@
     <string name="covers_found">Portadas encontradas: %1$d de %2$d</string>
     <string name="find_missing_covers">Buscar portadas que faltan</string>
     <string name="covers_queued">Buscando portadas en segundo plano</string>
-    <string name="spotify_embed_cap">Sin iniciar sesión, Spotify solo comparte parte de esta lista (canciones cargadas: %1$d de %2$d). Para tenerlas todas, expórtala como CSV con Exportify e importa ese archivo.</string>
+    <string name="spotify_embed_cap">Sin iniciar sesión, Spotify solo comparte las primeras 100 canciones de una lista (cargadas: %1$d de %2$d). Para tenerlas todas: toca Abrir Exportify, exporta esta lista como CSV, vuelve y toca Importar el CSV.</string>
     <string name="open_exportify">Abrir Exportify</string>
     <string name="tab_cable">Cable</string>
     <string name="tab_wifi">Wi-Fi</string>
@@ -250,4 +250,5 @@
         <item quantity="many">Descargas terminadas: %d canciones añadidas</item>
         <item quantity="other">Descargas terminadas: %d canciones añadidas</item>
     </plurals>
+    <string name="import_exportify_csv">Importar el CSV</string>
 </resources>

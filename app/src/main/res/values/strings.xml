@@ -99,7 +99,7 @@
     <string name="free_music">Free music</string>
     <string name="paste_playlist_or_song_url">Paste a playlist or song URL</string>
     <string name="load_url">Load URL</string>
-    <string name="choose_spotify_export">Choose Spotify account-data JSON or ZIP</string>
+    <string name="choose_spotify_export">Choose Exportify CSV or Spotify data export (JSON, ZIP)</string>
     <string name="choose_playlist_file">Choose playlist file</string>
     <string name="no_playlists_found">No playlists found.</string>
     <string name="match_songs">Match songs</string>
@@ -208,7 +208,7 @@
     <string name="covers_found">Covers found: %1$d of %2$d</string>
     <string name="find_missing_covers">Find missing covers</string>
     <string name="covers_queued">Looking for covers in the background</string>
-    <string name="spotify_embed_cap">Without signing in, Spotify shares only part of this playlist (tracks loaded: %1$d of %2$d). For all of them, export the playlist as CSV with Exportify and import that file.</string>
+    <string name="spotify_embed_cap">Without signing in, Spotify shares only the first 100 tracks of a playlist (loaded: %1$d of %2$d). For all of them: tap Open Exportify, export this playlist as CSV, then come back and tap Import the CSV.</string>
     <string name="open_exportify">Open Exportify</string>
     <string name="tab_cable">Cable</string>
     <string name="tab_wifi">Wi-Fi</string>
@@ -249,4 +249,5 @@
         <item quantity="one">Download finished: %d song added</item>
         <item quantity="other">Downloads finished: %d songs added</item>
     </plurals>
+    <string name="import_exportify_csv">Import the CSV</string>
 </resources>

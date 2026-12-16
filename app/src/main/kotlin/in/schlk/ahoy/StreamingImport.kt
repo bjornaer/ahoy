@@ -376,7 +376,11 @@ fun StreamingImportScreen(
                                         color = MaterialTheme.colorScheme.error,
                                         modifier = Modifier.padding(top = 8.dp),
                                     )
-                                    TextButton(onClick = { uriHandler.openUri("https://exportify.app/") }) { Text(stringResource(R.string.open_exportify)) }
+                                    // The two steps of the way round the cap, in order: export there, then pick the file here.
+                                    Row {
+                                        TextButton(onClick = { uriHandler.openUri("https://exportify.app/") }) { Text(stringResource(R.string.open_exportify)) }
+                                        TextButton(onClick = { filePicker.launch(arrayOf("*/*")) }) { Text(stringResource(R.string.import_exportify_csv)) }
+                                    }
                                 }
                                 if (!standalone) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -462,16 +466,21 @@ private fun ImportTrack.songId() = when (match.status) {
     Match.Status.MISSING -> null
 }
 
-private fun RemoteTrack.wanted(provider: ProviderId) = WantedTrack(
-    title = title,
-    artist = artists.joinToString(", "),
-    album = album,
-    durationMs = durationMs,
-    isrc = isrc,
-    source = provider.name,
-    remoteId = remoteId,
-    pageUrl = pageUrl,
-)
+internal fun RemoteTrack.wanted(provider: ProviderId): WantedTrack {
+    // An Exportify CSV is a file, but its rows are Spotify tracks: marking them SPOTIFY lets playlists
+    // download them later (Download all missing, the entry menu), as with a pasted Spotify link.
+    val spotifyTrack = remoteId?.startsWith("spotify:track:") == true
+    return WantedTrack(
+        title = title,
+        artist = artists.joinToString(", "),
+        album = album,
+        durationMs = durationMs,
+        isrc = isrc,
+        source = if (spotifyTrack) ProviderId.SPOTIFY.name else provider.name,
+        remoteId = remoteId,
+        pageUrl = pageUrl ?: remoteId?.takeIf { spotifyTrack }?.replace("spotify:track:", "https://open.spotify.com/track/"),
+    )
+}
 
 @Composable
 private fun pluralText(count: Int?): String = if (count == null) "" else pluralStringResource(R.plurals.n_songs, count, count)
