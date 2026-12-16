@@ -120,6 +120,7 @@ fun SongsScreen(
     var refreshing by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<Song?>(null) }
     var details by remember { mutableStateOf<Song?>(null) }
+    var pickingDetails by remember { mutableStateOf<Song?>(null) }
     var adding by remember { mutableStateOf<List<String>?>(null) }
     var confirmDelete by remember { mutableStateOf<Pair<List<String>, List<String>>?>(null) }
     var selected by rememberSaveable { mutableStateOf(listOf<String>()) }
@@ -249,7 +250,8 @@ fun SongsScreen(
     }
 
     renaming?.let { song -> RenameDialog(library, song, onDone = { renaming = null }) }
-    details?.let { song -> SongDetailsDialog(song, onDone = { details = null }) }
+    details?.let { song -> SongDetailsDialog(song, onFindDetails = { details = null; pickingDetails = song }, onDone = { details = null }) }
+    pickingDetails?.let { song -> MetadataPickerDialog(library, song, onDone = { pickingDetails = null }) }
     adding?.let { ids ->
         AddToPlaylistDialog(library, ids, onDone = { name ->
             adding = null

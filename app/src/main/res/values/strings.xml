@@ -194,4 +194,13 @@
     </plurals>
     <string name="show_key">Show key</string>
     <string name="hide_key">Hide key</string>
+    <string name="field_title">Title</string>
+    <string name="field_artist">Artist</string>
+    <string name="field_album">Album</string>
+    <string name="field_cover">Cover</string>
+    <string name="current_value">Current</string>
+    <string name="no_cover">No cover</string>
+    <string name="no_details_found">Nothing found. Try a shorter title or the artist\'s main name.</string>
+    <string name="find_details">Find details</string>
+    <string name="details_saved">Details saved</string>
 </resources>

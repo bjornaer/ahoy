@@ -193,4 +193,13 @@
     </plurals>
     <string name="show_key">Mostrar clave</string>
     <string name="hide_key">Ocultar clave</string>
+    <string name="field_title">Título</string>
+    <string name="field_artist">Artista</string>
+    <string name="field_album">Álbum</string>
+    <string name="field_cover">Portada</string>
+    <string name="current_value">Actual</string>
+    <string name="no_cover">Sin portada</string>
+    <string name="no_details_found">No se encontró nada. Prueba con un título más corto o el nombre principal del artista.</string>
+    <string name="find_details">Buscar detalles</string>
+    <string name="details_saved">Detalles guardados</string>
 </resources>

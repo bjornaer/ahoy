@@ -1,6 +1,7 @@
 package `in`.schlk.ahoy
 
 import android.content.Context
+import android.util.Log
 import `in`.schlk.ahoy.downloader.DownloadRequest
 import `in`.schlk.ahoy.downloader.download
 import `in`.schlk.ahoy.importer.free.getJson
@@ -8,19 +9,42 @@ import `in`.schlk.ahoy.importer.streaming.SecretStore
 import `in`.schlk.ahoy.library.Library
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.net.URLEncoder
 
-private data class EnrichedMetadata(
+/** One provider's answer for a song. Enrichment takes each provider's first; the picker shows several. */
+internal data class MetadataCandidate(
+    val provider: String,
     val title: String,
     val artist: String,
     val album: String,
     val artUrl: String? = null,
     val artHosts: Set<String> = emptySet(),
 )
+
+/**
+ * Up to [perProvider] candidates from MusicBrainz, plus TheAudioDB and Last.fm when their keys are set,
+ * and MusicBrainz's album-level cover, which exists more often than a recording's own release cover.
+ * A provider that fails or has no key is simply absent from the list.
+ */
+internal suspend fun findMetadataCandidates(context: Context, title: String, artist: String, isrc: String?, perProvider: Int = 3): List<MetadataCandidate> =
+    withContext(Dispatchers.IO) {
+        val secrets = SecretStore(context, "metadata_credentials")
+        buildList {
+            addAll(runCatching { musicBrainz(title, artist, isrc, perProvider) }.onFailure { Log.w("Ahoy", "metadata lookup failed", it) }.getOrDefault(emptyList()))
+            addAll(runCatching { audioDb(secrets, title, artist, perProvider) }.onFailure { Log.w("Ahoy", "metadata lookup failed", it) }.getOrDefault(emptyList()))
+            addAll(runCatching { lastFm(secrets, title, artist) }.onFailure { Log.w("Ahoy", "metadata lookup failed", it) }.getOrDefault(emptyList()))
+            runCatching { musicBrainzReleaseGroupArt(title, artist) }.onFailure { Log.w("Ahoy", "metadata lookup failed", it) }.getOrNull()?.let { (url, hosts) ->
+                add(MetadataCandidate("MusicBrainz", "", "", "", url, hosts))
+            }
+        }
+    }
 
 /** Best effort only: provider failures never turn a completed download into a failed one. */
 internal suspend fun enrichDownloadedSong(
@@ -32,12 +56,12 @@ internal suspend fun enrichDownloadedSong(
     isrc: String?,
 ) = withContext(Dispatchers.IO) {
     val secrets = SecretStore(context, "metadata_credentials")
-    var metadata = EnrichedMetadata(wantedTitle, wantedArtist, "")
+    var metadata = MetadataCandidate("", wantedTitle, wantedArtist, "")
     var artworkSaved = false
-    val providers: List<suspend () -> EnrichedMetadata?> = listOf(
-        { musicBrainz(wantedTitle, wantedArtist, isrc) },
-        { audioDb(secrets, wantedTitle, wantedArtist) },
-        { lastFm(secrets, wantedTitle, wantedArtist) },
+    val providers: List<suspend () -> MetadataCandidate?> = listOf(
+        { musicBrainz(wantedTitle, wantedArtist, isrc, 1).firstOrNull() },
+        { audioDb(secrets, wantedTitle, wantedArtist, 1).firstOrNull() },
+        { lastFm(secrets, wantedTitle, wantedArtist).firstOrNull() },
     )
     for (provider in providers) {
         val result = runCatching { provider() }.getOrNull() ?: continue
@@ -61,34 +85,75 @@ internal suspend fun enrichDownloadedSong(
     runCatching { library.updateSongMetadata(songId, metadata.title, metadata.artist, metadata.album) }
 }
 
-private fun musicBrainz(title: String, artist: String, isrc: String?): EnrichedMetadata? {
-    val query = if (!isrc.isNullOrBlank()) "isrc:$isrc" else "recording:\"${title.cleanQuery()}\" AND artist:\"${artist.cleanQuery()}\""
-    val raw = getJson(
-        "https://musicbrainz.org/ws/2/recording/?query=${query.url()}&fmt=json&limit=1",
-        setOf("musicbrainz.org"),
-        mapOf("User-Agent" to "Ahoy/1.0 (https://github.com/bjornaer/ahoy)"),
-    )
-    val recording = JSONObject(raw).optJSONArray("recordings")?.optJSONObject(0) ?: return null
-    val release = recording.optJSONArray("releases")?.optJSONObject(0)
-    return EnrichedMetadata(
-        title = recording.text("title").orEmpty(),
-        artist = recording.optJSONArray("artist-credit")?.optJSONObject(0)?.text("name").orEmpty(),
-        album = if (release.isCompilation()) "" else release?.text("title").orEmpty(),
-        artUrl = release?.text("id")?.let { "https://coverartarchive.org/release/$it/front-250" },
-        artHosts = setOf("coverartarchive.org", ".archive.org"),
-    )
+/**
+ * The Cover Art Archive redirects to archive.org, which redirects to a numbered *.archive.org server.
+ * Without the bare "archive.org" entry every cover was refused at the second hop.
+ */
+private val COVER_ART_HOSTS = setOf("coverartarchive.org", "archive.org", ".archive.org")
+
+private val musicBrainzGate = Mutex()
+private var musicBrainzLast = 0L
+
+/**
+ * MusicBrainz allows about one request a second per IP and answers 503 above that. Downloads finishing
+ * together and the picker share this gate, so they queue instead of failing; a 503 that still slips
+ * through (another device on the same network) gets two slower retries.
+ */
+private suspend fun musicBrainzJson(url: String): String = musicBrainzGate.withLock { throttledMusicBrainz(url) }
+
+private suspend fun throttledMusicBrainz(url: String): String {
+    val headers = mapOf("User-Agent" to "Ahoy/1.0 (https://github.com/bjornaer/ahoy)")
+    var attempt = 0
+    while (true) {
+        delay((musicBrainzLast + 1_100 - System.currentTimeMillis()).coerceAtLeast(0))
+        musicBrainzLast = System.currentTimeMillis()
+        try {
+            return getJson(url, setOf("musicbrainz.org"), headers)
+        } catch (e: IOException) {
+            if (++attempt > 2 || e.message?.startsWith("HTTP 503") != true) throw e
+            delay(attempt * 2_000L)
+        }
+    }
 }
 
-private fun JSONObject?.isCompilation(): Boolean = this?.optJSONObject("release-group")?.optJSONArray("secondary-types")?.let { types ->
-    (0 until types.length()).any { types.getString(it) == "Compilation" }
-} ?: false
+private suspend fun musicBrainz(title: String, artist: String, isrc: String?, limit: Int): List<MetadataCandidate> {
+    val query = if (!isrc.isNullOrBlank()) "isrc:$isrc" else "recording:\"${title.cleanQuery()}\" AND artist:\"${artist.cleanQuery()}\""
+    val raw = musicBrainzJson("https://musicbrainz.org/ws/2/recording/?query=${query.url()}&fmt=json&limit=10")
+    val recordings = JSONObject(raw).optJSONArray("recordings") ?: return emptyList()
+    // Search relevance often ranks a bootleg live set above the studio album, so studio releases go first.
+    return (0 until recordings.length()).mapNotNull { recordings.optJSONObject(it) }
+        .map { it to it.optJSONArray("releases").preferredRelease() }
+        .sortedBy { (_, release) -> if (release != null && release.secondaryTypes().isEmpty()) 0 else 1 }
+        .take(limit)
+        .map { (recording, release) ->
+            // The group's cover exists whenever any edition of the album has one; a single release often has none.
+            val group = release?.optJSONObject("release-group")?.text("id")
+            MetadataCandidate(
+                provider = "MusicBrainz",
+                title = recording.text("title").orEmpty(),
+                artist = recording.optJSONArray("artist-credit")?.optJSONObject(0)?.text("name").orEmpty(),
+                album = if (release == null || "Compilation" in release.secondaryTypes()) "" else release.text("title").orEmpty(),
+                artUrl = group?.let { "https://coverartarchive.org/release-group/$it/front-250" }
+                    ?: release?.text("id")?.let { "https://coverartarchive.org/release/$it/front-250" },
+                artHosts = COVER_ART_HOSTS,
+            )
+        }
+}
+
+/** A plain album or single first; a compilation, live recording or bootleg only when nothing else lists the song. */
+private fun JSONArray?.preferredRelease(): JSONObject? {
+    val releases = (0 until (this?.length() ?: 0)).mapNotNull { this?.optJSONObject(it) }
+    return releases.firstOrNull { it.secondaryTypes().isEmpty() }
+        ?: releases.firstOrNull { "Compilation" !in it.secondaryTypes() }
+        ?: releases.firstOrNull()
+}
+
+private fun JSONObject.secondaryTypes(): List<String> =
+    optJSONObject("release-group")?.optJSONArray("secondary-types")?.let { types -> (0 until types.length()).map(types::getString) }.orEmpty()
 
 private suspend fun musicBrainzReleaseGroupArt(title: String, artist: String): Pair<String, Set<String>>? {
-    delay(1_000) // MusicBrainz asks clients to stay at or below one request per second
-    val raw = getJson(
+    val raw = musicBrainzJson(
         "https://musicbrainz.org/ws/2/release-group/?query=releasegroup:%22${title.cleanQuery()}%22%20AND%20artist:%22${artist.cleanQuery()}%22&fmt=json&limit=5",
-        setOf("musicbrainz.org"),
-        mapOf("User-Agent" to "Ahoy/1.0 (https://github.com/bjornaer/ahoy)"),
     )
     val groups = JSONObject(raw).optJSONArray("release-groups") ?: return null
     for (index in 0 until groups.length()) {
@@ -98,51 +163,64 @@ private suspend fun musicBrainzReleaseGroupArt(title: String, artist: String): P
         } ?: false
         if (compilation) continue
         val id = group.text("id") ?: continue
-        return "https://coverartarchive.org/release-group/$id/front-250" to setOf("coverartarchive.org", ".archive.org")
+        return "https://coverartarchive.org/release-group/$id/front-250" to COVER_ART_HOSTS
     }
     return null
 }
 
-private fun audioDb(secrets: SecretStore, title: String, artist: String): EnrichedMetadata? {
-    val key = secrets.get("audiodb_api_key") ?: return null
+private fun audioDb(secrets: SecretStore, title: String, artist: String, limit: Int): List<MetadataCandidate> {
+    val key = secrets.get("audiodb_api_key") ?: return emptyList()
     val raw = getJson(
         "https://www.theaudiodb.com/api/v1/json/${key.url()}/searchtrack.php?t=${title.url()}&a=${artist.url()}",
         setOf("www.theaudiodb.com"),
     )
-    val track = JSONObject(raw).optJSONArray("track")?.optJSONObject(0) ?: return null
-    val art = listOf("strTrackThumb", "strAlbumThumb", "strArtistThumb").firstNotNullOfOrNull { track.text(it) }
-    return EnrichedMetadata(
-        title = track.text("strTrack").orEmpty(),
-        artist = track.text("strArtist").orEmpty(),
-        album = track.text("strAlbum").orEmpty(),
-        artUrl = art,
-        artHosts = setOf(".theaudiodb.com"),
-    )
+    if (raw.isBlank()) return emptyList() // the free test key answers track searches with an empty body
+    val tracks = JSONObject(raw).optJSONArray("track") ?: return emptyList()
+    return (0 until minOf(tracks.length(), limit)).mapNotNull { index ->
+        val track = tracks.optJSONObject(index) ?: return@mapNotNull null
+        MetadataCandidate(
+            provider = "TheAudioDB",
+            title = track.text("strTrack").orEmpty(),
+            artist = track.text("strArtist").orEmpty(),
+            album = track.text("strAlbum").orEmpty(),
+            artUrl = listOf("strTrackThumb", "strAlbumThumb", "strArtistThumb").firstNotNullOfOrNull { track.text(it) },
+            artHosts = setOf(".theaudiodb.com"),
+        )
+    }
 }
 
-private fun lastFm(secrets: SecretStore, title: String, artist: String): EnrichedMetadata? {
-    val key = secrets.get("lastfm_api_key") ?: return null
+/** Last.fm's track.getInfo answers with one track, so this is a list of at most one. */
+private fun lastFm(secrets: SecretStore, title: String, artist: String): List<MetadataCandidate> {
+    val key = secrets.get("lastfm_api_key") ?: return emptyList()
     val raw = getJson(
         "https://ws.audioscrobbler.com/2.0/?method=track.getInfo&api_key=${key.url()}&artist=${artist.url()}&track=${title.url()}&format=json",
         setOf("ws.audioscrobbler.com"),
     )
-    val track = JSONObject(raw).optJSONObject("track") ?: return null
+    val track = JSONObject(raw).optJSONObject("track") ?: return emptyList()
     val album = track.optJSONObject("album")
     val images = album?.optJSONArray("image")
     val art = images?.let { items ->
         (items.length() - 1 downTo 0).firstNotNullOfOrNull { items.optJSONObject(it)?.text("#text") }
     }
-    return EnrichedMetadata(
+    return listOf(MetadataCandidate(
+        provider = "Last.fm",
         title = track.text("name").orEmpty(),
         artist = track.optJSONObject("artist")?.text("name").orEmpty(),
         album = album?.text("title").orEmpty(),
         artUrl = art,
         artHosts = setOf("lastfm.freetls.fastly.net"),
-    )
+    ))
 }
 
-private suspend fun saveArtwork(context: Context, songId: String, url: String, hosts: Set<String>): Boolean {
-    val part = File(context.cacheDir, "art-$songId.part")
+private suspend fun saveArtwork(context: Context, songId: String, url: String, hosts: Set<String>): Boolean =
+    fetchArtwork(url, hosts, artFile(context, songId))
+
+/** Where the player looks for a song's cover. */
+internal fun artFile(context: Context, songId: String) = File(File(context.filesDir, "art").apply { mkdirs() }, songId)
+
+/** Downloads cover art into [target], keeping it only if it really is a JPEG or PNG. */
+internal suspend fun fetchArtwork(url: String, hosts: Set<String>, target: File): Boolean {
+    val part = File(target.path + ".part").apply { delete() }
     download(DownloadRequest(url, hosts), part)
     val signature = part.inputStream().use { input -> ByteArray(8).also { input.read(it) } }
     val jpeg = signature[0] == 0xFF.toByte() && signature[1] == 0xD8.toByte()
@@ -151,10 +229,8 @@ private suspend fun saveArtwork(context: Context, songId: String, url: String, h
         part.delete()
         return false
     }
-    val directory = File(context.filesDir, "art").apply { mkdirs() }
-    val output = File(directory, songId)
-    output.delete()
-    return part.renameTo(output)
+    target.delete()
+    return part.renameTo(target)
 }
 
 private fun JSONObject.text(name: String): String? {

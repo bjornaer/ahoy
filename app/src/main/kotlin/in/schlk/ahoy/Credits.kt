@@ -56,7 +56,7 @@ fun CreditsScreen(library: Library, back: () -> Unit) {
 }
 
 @Composable
-fun SongDetailsDialog(song: Song, onDone: () -> Unit) {
+fun SongDetailsDialog(song: Song, onFindDetails: () -> Unit, onDone: () -> Unit) {
     val uriHandler = LocalUriHandler.current
     AlertDialog(
         onDismissRequest = onDone,
@@ -75,5 +75,6 @@ fun SongDetailsDialog(song: Song, onDone: () -> Unit) {
             }
         },
         confirmButton = { TextButton(onClick = onDone) { Text(stringResource(R.string.done)) } },
+        dismissButton = { TextButton(onClick = onFindDetails) { Text(stringResource(R.string.find_details)) } },
     )
 }
