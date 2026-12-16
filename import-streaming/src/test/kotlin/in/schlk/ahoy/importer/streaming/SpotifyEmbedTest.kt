@@ -34,6 +34,20 @@ class SpotifyEmbedTest {
         assertEquals("https://open.spotify.com/track/2gIQ32GVBpFkDb6lsIQK39", item.pageUrl)
     }
 
+    @Test fun reportsThePlaylistLengthWhenTheEmbedStopsAtAHundred() = runBlocking {
+        val tracks = (1..100).joinToString(",") { """{"uri":"spotify:track:${it.toString().padStart(22, '0')}","title":"Song $it","subtitle":"Band","duration":200000}""" }
+        val provider = SpotifyPlaylistProvider { url ->
+            if ("/embed/" in url) {
+                """<html><script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"state":{"data":{"entity":{"type":"playlist","title":"Long","uri":"spotify:playlist:37i9dQZF1DX4UtSsGT1Sbe","trackList":[$tracks]}}},"status":200}}}</script></html>"""
+            } else {
+                """<html><meta name="music:song_count" content="150"/></html>"""
+            }
+        }
+        val playlist = provider.listPlaylists(ProviderInput.Link("https://open.spotify.com/playlist/37i9dQZF1DX4UtSsGT1Sbe")).single()
+        assertEquals(100, playlist.trackCount)
+        assertEquals(150, playlist.totalTracks)
+    }
+
     @Test fun cleansOfficialYouTubeChannelSuffixes() {
         assertEquals("Rick Astley", cleanYouTubeChannel("Rick Astley - Topic"))
         assertEquals("Rick Astley", cleanYouTubeChannel("Rick AstleyVEVO"))

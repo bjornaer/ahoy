@@ -36,7 +36,12 @@ class SpotifyPlaylistProvider(
         val remoteId = entity.optString("uri").ifEmpty { uri }
         loaded[remoteId] = tracks
         val name = entity.optString("title").ifEmpty { entity.optString("name").ifEmpty { "Spotify" } }
-        listOf(RemotePlaylist(remoteId, name, tracks.size))
+        // The embed lists at most 100 tracks. The public page still states the real count, so the
+        // summary can say what is missing instead of silently ending halfway through.
+        val total = if (kind == "playlist" && tracks.size >= EMBED_TRACK_CAP) {
+            runCatching { songCount(fetch("https://open.spotify.com/playlist/$id")) }.getOrNull()?.takeIf { it > tracks.size }
+        } else null
+        listOf(RemotePlaylist(remoteId, name, tracks.size, total))
     }
 
     override suspend fun readTracks(playlist: RemotePlaylist): Flow<RemoteTrack> = flow {
@@ -73,6 +78,11 @@ internal fun spotifyUri(raw: String): String {
     require(id.length == 22 && id.all { it.isLetterOrDigit() }) { "Invalid Spotify ID" }
     return "spotify:$kind:$id"
 }
+
+private const val EMBED_TRACK_CAP = 100
+
+private fun songCount(html: String): Int? =
+    Regex("""<meta name="music:song_count" content="(\d+)"""").find(html)?.groupValues?.get(1)?.toIntOrNull()
 
 private fun nextData(html: String): String {
     val match = Regex("""<script id="__NEXT_DATA__" type="application/json">(.*?)</script>""", RegexOption.DOT_MATCHES_ALL).find(html)

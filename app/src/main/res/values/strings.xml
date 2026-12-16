@@ -208,4 +208,6 @@
     <string name="covers_found">Covers found: %1$d of %2$d</string>
     <string name="find_missing_covers">Find missing covers</string>
     <string name="covers_queued">Looking for covers in the background</string>
+    <string name="spotify_embed_cap">Without signing in, Spotify shares only part of this playlist (tracks loaded: %1$d of %2$d). For all of them, export the playlist as CSV with Exportify and import that file.</string>
+    <string name="open_exportify">Open Exportify</string>
 </resources>

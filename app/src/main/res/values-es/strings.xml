@@ -207,4 +207,6 @@
     <string name="covers_found">Portadas encontradas: %1$d de %2$d</string>
     <string name="find_missing_covers">Buscar portadas que faltan</string>
     <string name="covers_queued">Buscando portadas en segundo plano</string>
+    <string name="spotify_embed_cap">Sin iniciar sesión, Spotify solo comparte parte de esta lista (canciones cargadas: %1$d de %2$d). Para tenerlas todas, expórtala como CSV con Exportify e importa ese archivo.</string>
+    <string name="open_exportify">Abrir Exportify</string>
 </resources>

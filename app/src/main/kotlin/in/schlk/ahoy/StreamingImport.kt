@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -89,6 +90,7 @@ fun StreamingImportScreen(
     urlProvider: PlaylistProvider? = null,
 ) {
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val existingPlaylists by library.playlists.collectAsStateWithLifecycle(emptyList())
@@ -338,6 +340,14 @@ fun StreamingImportScreen(
                                 val uncertain = draft.tracks.count { it.match.status == Match.Status.UNCERTAIN }
                                 val missing = draft.tracks.size - matched - uncertain
                                 Text(stringResource(R.string.import_match_counts, matched, uncertain, missing), style = MaterialTheme.typography.titleSmall)
+                                draft.remote.totalTracks?.let { total ->
+                                    Text(
+                                        stringResource(R.string.spotify_embed_cap, draft.tracks.size, total),
+                                        color = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.padding(top = 8.dp),
+                                    )
+                                    TextButton(onClick = { uriHandler.openUri("https://exportify.app/") }) { Text(stringResource(R.string.open_exportify)) }
+                                }
                                 if (!standalone) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         val chosen = draft.tracks.count { it.included }

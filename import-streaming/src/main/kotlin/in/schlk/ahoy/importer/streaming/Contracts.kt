@@ -11,7 +11,8 @@ sealed interface ProviderInput {
     data object SignedIn : ProviderInput
 }
 
-data class RemotePlaylist(val remoteId: String, val name: String, val trackCount: Int?)
+/** [totalTracks]: the playlist's real length when the provider could read only [trackCount] of it. */
+data class RemotePlaylist(val remoteId: String, val name: String, val trackCount: Int?, val totalTracks: Int? = null)
 
 /** Reads a playlist's name and track list. Metadata only; audio goes through [AudioAcquirer]. */
 interface PlaylistProvider {
