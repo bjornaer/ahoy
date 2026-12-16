@@ -27,6 +27,9 @@ data class RemoteTrack(
     val album: String?,
     val durationMs: Long?,
     val isrc: String?,
+    /** Stable provider identity used to resolve audio later; never an expiring stream URL. */
+    val remoteId: String? = null,
+    val pageUrl: String? = null,
 )
 
 /** What an [AudioAcquirer] hands back for one track. */
@@ -46,10 +49,7 @@ interface AudioAcquirer {
     suspend fun acquire(track: RemoteTrack, incomingDir: File): Acquired
 }
 
-/**
- * Spotify slot, placeholder only: logs the call it received and makes no network
- * request. Ahoy ships no Spotify audio backend.
- */
+/** Placeholder replaced by the device-paired librespot backend in the URL-import stage. */
 class SpotifyAudioAcquirer : AudioAcquirer {
     override val id = ProviderId.SPOTIFY
 
