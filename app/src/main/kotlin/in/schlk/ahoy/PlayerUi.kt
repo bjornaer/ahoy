@@ -3,12 +3,8 @@
 
 package `in`.schlk.ahoy
 
-import android.graphics.BitmapFactory
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -44,12 +40,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import java.io.File
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
@@ -93,12 +88,8 @@ fun rememberPlayerSnapshot(player: Player): PlayerSnapshot {
 
 @Composable
 private fun Artwork(meta: MediaMetadata, modifier: Modifier) {
-    val bitmap = remember(meta.artworkData) {
-        meta.artworkData?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
-    }
-    val shaped = modifier.clip(RoundedCornerShape(12.dp))
-    if (bitmap != null) Image(bitmap, null, shaped, contentScale = ContentScale.Crop)
-    else Box(shaped.background(MaterialTheme.colorScheme.surfaceVariant))
+    // The service passes a file:// URI (see PlaybackService.toMediaItem), not the bytes.
+    CoverImage(meta.artworkUri?.path?.let(::File), maxPx = 720, modifier = modifier.clip(RoundedCornerShape(12.dp)))
 }
 
 /** Play/pause on an accent disc; the icon takes the surface colour (onPrimary). */

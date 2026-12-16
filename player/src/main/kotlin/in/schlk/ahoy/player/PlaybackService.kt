@@ -134,6 +134,9 @@ class PlaybackService : MediaSessionService() {
         const val KEY_SHUFFLE = "shuffle"
         const val KEY_REPEAT = "repeat"
 
+        fun artworkUri(context: Context, songId: String): Uri? = File(context.filesDir, "art/$songId").takeIf { it.isFile }
+            ?.let { Uri.fromFile(it).buildUpon().appendQueryParameter("v", it.lastModified().toString()).build() }
+
         fun toMediaItem(context: Context, song: Song): MediaItem = MediaItem.Builder()
             .setMediaId(song.id)
             .setUri("$SCHEME://song/${song.id}")
@@ -142,7 +145,10 @@ class PlaybackService : MediaSessionService() {
                     .setTitle(song.title)
                     .setArtist(song.artist.ifEmpty { null })
                     .setAlbumTitle(song.album.ifEmpty { null })
-                    .setArtworkData(File(context.filesDir, "art/${song.id}").takeIf { it.isFile }?.readBytes())
+                    // A URI, not the bytes: a restored queue of thousands of songs would otherwise hold every
+                    // cover in memory and copy them all to the UI. The version parameter makes a changed cover
+                    // a new URI, so Media3's bitmap cache doesn't keep showing the old one; file reads ignore it.
+                    .setArtworkUri(artworkUri(context, song.id))
                     .setDurationMs(song.durationMs.takeIf { it > 0 })
                     .setIsPlayable(true)
                     .setIsBrowsable(false)
