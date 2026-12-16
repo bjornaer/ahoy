@@ -1,5 +1,6 @@
 package `in`.schlk.ahoy
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -40,10 +41,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import `in`.schlk.ahoy.importer.streaming.Acquired
 import `in`.schlk.ahoy.importer.streaming.CsvPlaylistProvider
 import `in`.schlk.ahoy.importer.streaming.M3uPlaylistProvider
 import `in`.schlk.ahoy.importer.streaming.PlaylistProvider
@@ -52,9 +55,12 @@ import `in`.schlk.ahoy.importer.streaming.ProviderInput
 import `in`.schlk.ahoy.importer.streaming.RemotePlaylist
 import `in`.schlk.ahoy.importer.streaming.RemoteTrack
 import `in`.schlk.ahoy.importer.streaming.SpotifyExportProvider
+import `in`.schlk.ahoy.importer.streaming.SpotifyPlaylistProvider
+import `in`.schlk.ahoy.importer.streaming.YouTubeAudioAcquirer
 import `in`.schlk.ahoy.library.Library
 import `in`.schlk.ahoy.library.LibraryException
 import `in`.schlk.ahoy.library.Match
+import `in`.schlk.ahoy.library.Provenance
 import `in`.schlk.ahoy.library.WantedTrack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -81,13 +87,17 @@ fun StreamingImportScreen(
     back: () -> Unit,
     openPlaylist: (String) -> Unit,
     urlProvider: PlaylistProvider? = null,
+    youtubeAcquirer: YouTubeAudioAcquirer? = null,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val existingPlaylists by library.playlists.collectAsStateWithLifecycle(emptyList())
     var step by remember { mutableStateOf(ImportStep.INPUT) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<Int?>(null) }
+    var errorDetail by remember { mutableStateOf<String?>(null) }
+    var downloadProgress by remember { mutableStateOf<String?>(null) }
     var link by remember { mutableStateOf("") }
     var provider by remember { mutableStateOf<PlaylistProvider?>(null) }
     var playlists by remember { mutableStateOf<List<RemotePlaylist>>(emptyList()) }
@@ -107,6 +117,7 @@ fun StreamingImportScreen(
     suspend fun loaded(input: ProviderInput, from: PlaylistProvider) {
         busy = true
         error = null
+        errorDetail = null
         try {
             val found = from.listPlaylists(input)
             provider = from
@@ -114,8 +125,9 @@ fun StreamingImportScreen(
             selected = found.mapTo(mutableSetOf()) { it.remoteId }
             drafts = emptyList()
             step = ImportStep.PLAYLISTS
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             error = if (input is ProviderInput.Link) R.string.error_import_link else R.string.error_import_file
+            errorDetail = e.message
         } finally {
             busy = false
         }
@@ -156,11 +168,18 @@ fun StreamingImportScreen(
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            downloadProgress?.let { Text(it, modifier = Modifier.padding(16.dp)) }
             error?.let {
                 Text(stringResource(it), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp))
             }
+            errorDetail?.let {
+                Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
+            }
             when (step) {
                 ImportStep.INPUT -> Column(Modifier.padding(16.dp)) {
+                    if (service == ImportService.SPOTIFY && urlProvider is SpotifyPlaylistProvider) {
+                        SpotifyPairingCard(urlProvider.auth)
+                    }
                     if (service != ImportService.FILE) {
                         OutlinedTextField(
                             value = link,
@@ -298,29 +317,67 @@ fun StreamingImportScreen(
                                     error = null
                                     try {
                                         var firstId: String? = null
+                                        val directDownload = service == ImportService.YOUTUBE && youtubeAcquirer != null
+                                        val total = if (directDownload) drafts.sumOf { draft -> draft.tracks.count { it.match.status == Match.Status.MISSING || (it.match.status == Match.Status.UNCERTAIN && !it.accepted) } } else 0
+                                        var processed = 0
+                                        var downloaded = 0
+                                        var failed = 0
+                                        var lastFailure = ""
                                         for (draft in drafts) {
                                             val tracks = draft.tracks.map { track ->
-                                                track.wanted to when (track.match.status) {
+                                                var songId = when (track.match.status) {
                                                     Match.Status.MATCHED -> track.match.song?.id
                                                     Match.Status.UNCERTAIN -> if (track.accepted) track.match.song?.id else null
                                                     Match.Status.MISSING -> null
                                                 }
+                                                if (directDownload && songId == null) {
+                                                    processed++
+                                                    downloadProgress = resources.getString(R.string.download_progress, processed, total)
+                                                    try {
+                                                        when (val result = youtubeAcquirer!!.acquire(track.wanted.remoteForDownload(), library.root.incoming)) {
+                                                            is Acquired.Saved -> {
+                                                                val song = library.ingest(result.file, Provenance(
+                                                                    source = "youtube",
+                                                                    sourceUrl = track.wanted.pageUrl,
+                                                                    licenceUrl = null,
+                                                                    credit = track.wanted.artist,
+                                                                ))
+                                                                enrichDownloadedSong(context, library, song.id, track.wanted.title, track.wanted.artist, track.wanted.isrc)
+                                                                songId = song.id
+                                                                downloaded++
+                                                            }
+                                                            is Acquired.Unavailable -> {
+                                                                failed++
+                                                                lastFailure = result.message
+                                                            }
+                                                        }
+                                                    } catch (e: Exception) {
+                                                        failed++
+                                                        lastFailure = e.message.orEmpty()
+                                                    }
+                                                }
+                                                track.wanted to songId
                                             }
                                             val id = library.importPlaylist(draft.name, tracks, draft.mergeInto)
                                             if (firstId == null) firstId = id
                                         }
+                                        if (directDownload) {
+                                            Toast.makeText(context, resources.getString(R.string.youtube_download_result, downloaded, failed, lastFailure), Toast.LENGTH_LONG).show()
+                                        }
+                                        downloadProgress = null
                                         firstId?.let(openPlaylist)
                                     } catch (e: LibraryException) {
                                         error = problemText(e.problem)
                                     } catch (_: Exception) {
                                         error = R.string.error_import_file
                                     } finally {
+                                        downloadProgress = null
                                         busy = false
                                     }
                                 }
                             },
                             modifier = Modifier.fillMaxWidth().padding(16.dp),
-                        ) { Text(stringResource(R.string.create_playlists)) }
+                        ) { Text(stringResource(if (service == ImportService.YOUTUBE) R.string.download else R.string.create_playlists)) }
                     }
                 }
             }
@@ -351,6 +408,16 @@ private fun fileProvider(file: File): PlaylistProvider = when (file.extension.lo
     "json", "zip" -> SpotifyExportProvider()
     else -> throw IllegalArgumentException("Unsupported playlist export")
 }
+
+private fun WantedTrack.remoteForDownload() = RemoteTrack(
+    title = title,
+    artists = artist.split(", ").filter { it.isNotBlank() },
+    album = album,
+    durationMs = durationMs,
+    isrc = isrc,
+    remoteId = remoteId,
+    pageUrl = pageUrl,
+)
 
 private fun RemoteTrack.wanted(provider: ProviderId) = WantedTrack(
     title = title,

@@ -1,5 +1,8 @@
 package `in`.schlk.ahoy
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -48,11 +51,18 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.schlk.ahoy.library.EntryWithSong
 import `in`.schlk.ahoy.library.Library
 import `in`.schlk.ahoy.library.LibraryException
+import `in`.schlk.ahoy.importer.streaming.Acquired
+import `in`.schlk.ahoy.importer.streaming.AudioAcquirer
+import `in`.schlk.ahoy.importer.streaming.RemoteTrack
+import `in`.schlk.ahoy.importer.streaming.SpotifyAudioAcquirer
+import `in`.schlk.ahoy.importer.streaming.YouTubeAudioAcquirer
 import `in`.schlk.ahoy.library.PlaylistSummary
+import `in`.schlk.ahoy.library.Provenance
 import `in`.schlk.ahoy.library.SongState
 import kotlinx.coroutines.launch
 import sh.calvin.reorderable.ReorderableItem
@@ -204,11 +214,16 @@ fun PlaylistScreen(
     play: (ids: List<String>, index: Int) -> Unit,
     back: () -> Unit,
     addFromComputer: () -> Unit,
+    spotifyAcquirer: SpotifyAudioAcquirer,
+    youtubeAcquirer: YouTubeAudioAcquirer,
+    searchFreeMusic: (entryId: String, query: String) -> Unit,
 ) {
     val context = LocalContext.current
+    val fileError = stringResource(R.string.error_FILE_OPERATION_FAILED)
     val playlists by library.playlists.collectAsStateWithLifecycle(emptyList())
     val name = playlists.firstOrNull { it.playlist.id == playlistId }?.playlist?.name.orEmpty()
     val stored by remember(playlistId) { library.entries(playlistId) }.collectAsStateWithLifecycle(emptyList())
+    val downloadJobs by library.downloads.collectAsStateWithLifecycle(emptyList())
     // Local copy so a drag moves rows instantly; the database catches up on drop and re-emits the same order.
     var rows by remember(stored) { mutableStateOf(stored) }
     val scope = rememberCoroutineScope()
@@ -233,6 +248,58 @@ fun PlaylistScreen(
         }
     }
 
+    var downloadingEntry by remember { mutableStateOf<String?>(null) }
+    var pendingDownload by remember { mutableStateOf<Pair<EntryWithSong, AudioAcquirer>?>(null) }
+
+    fun downloadRemote(row: EntryWithSong, acquirer: AudioAcquirer) {
+        scope.launch {
+            downloadingEntry = row.entry.id
+            try {
+                val remote = RemoteTrack(
+                    title = row.entry.wantedTitle.orEmpty(),
+                    artists = row.entry.wantedArtist.orEmpty().split(", ").filter { it.isNotBlank() },
+                    album = row.entry.wantedAlbum,
+                    durationMs = row.entry.wantedDurationMs,
+                    isrc = row.entry.wantedIsrc,
+                    remoteId = row.entry.wantedRemoteId,
+                    pageUrl = row.entry.wantedPageUrl,
+                )
+                when (val result = acquirer.acquire(remote, library.root.incoming)) {
+                    is Acquired.Saved -> {
+                        val song = library.ingest(result.file, Provenance(
+                            source = acquirer.id.name.lowercase(),
+                            sourceUrl = row.entry.wantedPageUrl,
+                            licenceUrl = null,
+                            credit = row.entry.wantedArtist,
+                        ))
+                        library.assignSong(row.entry.id, song.id)
+                        enrichDownloadedSong(context, library, song.id, remote.title, remote.artists.joinToString(", "), remote.isrc)
+                        Toast.makeText(context, R.string.song_added, Toast.LENGTH_SHORT).show()
+                    }
+                    is Acquired.Unavailable -> Toast.makeText(context, result.message, Toast.LENGTH_LONG).show()
+                }
+            } catch (e: Exception) {
+                Toast.makeText(context, e.message ?: fileError, Toast.LENGTH_LONG).show()
+            } finally {
+                downloadingEntry = null
+            }
+        }
+    }
+
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        pendingDownload?.let { (row, acquirer) -> downloadRemote(row, acquirer) }
+        pendingDownload = null
+    }
+
+    fun requestRemoteDownload(row: EntryWithSong, acquirer: AudioAcquirer) {
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            pendingDownload = row to acquirer
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            downloadRemote(row, acquirer)
+        }
+    }
+
     fun playFrom(row: EntryWithSong?) {
         val playable = rows.filter { it.playable() }
         if (playable.isEmpty()) return
@@ -253,6 +320,8 @@ fun PlaylistScreen(
                 ReorderableItem(reorder, key = row.entry.id) { dragging ->
                     val song = row.song
                     val missing = !row.playable()
+                    val jobError = downloadJobs.lastOrNull { it.entryId == row.entry.id && it.state == "failed" }?.error
+                    val jobActive = downloadJobs.any { it.entryId == row.entry.id && it.state in setOf("queued", "running") }
                     var entryMenu by remember(row.entry.id) { mutableStateOf(false) }
                     Surface(color = if (dragging) MaterialTheme.colorScheme.surface else Color.Transparent, shadowElevation = if (dragging) 6.dp else 0.dp) {
                         Column {
@@ -270,20 +339,44 @@ fun PlaylistScreen(
                                 headlineContent = { Text(song?.title ?: row.entry.wantedTitle.orEmpty(), maxLines = 1) },
                                 supportingContent = {
                                     val artist = (song?.artist ?: row.entry.wantedArtist).orEmpty().ifEmpty { stringResource(R.string.unknown_artist) }
-                                    Text(if (missing) "${stringResource(R.string.missing)} · $artist" else "$artist · ${formatDuration(song!!.durationMs)}", maxLines = 1)
+                                    Text(when {
+                                        jobError != null -> jobError
+                                        downloadingEntry == row.entry.id || jobActive -> stringResource(R.string.downloading)
+                                        missing -> "${stringResource(R.string.missing)} · $artist"
+                                        else -> "$artist · ${formatDuration(song!!.durationMs)}"
+                                    }, maxLines = 1)
                                 },
                                 trailingContent = {
                                     if (missing) {
                                         Box {
                                             IconButton(onClick = { entryMenu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.more)) }
                                             DropdownMenu(expanded = entryMenu, onDismissRequest = { entryMenu = false }) {
+                                                if (row.entry.wantedSource == "SPOTIFY" && !row.entry.wantedRemoteId.isNullOrEmpty()) {
+                                                    DropdownMenuItem(
+                                                        text = { Text(stringResource(R.string.download_from_spotify)) },
+                                                        enabled = downloadingEntry == null,
+                                                        onClick = { entryMenu = false; requestRemoteDownload(row, spotifyAcquirer) },
+                                                    )
+                                                }
+                                                if (row.entry.wantedSource == "YOUTUBE" && !row.entry.wantedRemoteId.isNullOrEmpty()) {
+                                                    DropdownMenuItem(
+                                                        text = { Text(stringResource(R.string.download_from_youtube)) },
+                                                        enabled = downloadingEntry == null,
+                                                        onClick = { entryMenu = false; requestRemoteDownload(row, youtubeAcquirer) },
+                                                    )
+                                                }
                                                 DropdownMenuItem(text = { Text(stringResource(R.string.add_from_this_phone)) }, onClick = {
                                                     entryMenu = false
                                                     pendingEntry = row
                                                     audioPicker.launch(arrayOf("audio/*"))
                                                 })
                                                 DropdownMenuItem(text = { Text(stringResource(R.string.add_from_computer)) }, onClick = { entryMenu = false; addFromComputer() })
-                                                DropdownMenuItem(text = { Text(stringResource(R.string.search_free_music)) }, enabled = false, onClick = {})
+                                                DropdownMenuItem(text = { Text(stringResource(R.string.search_free_music)) }, onClick = {
+                                                    entryMenu = false
+                                                    val artist = (song?.artist ?: row.entry.wantedArtist).orEmpty()
+                                                    val title = (song?.title ?: row.entry.wantedTitle).orEmpty()
+                                                    searchFreeMusic(row.entry.id, "$artist $title".trim())
+                                                })
                                                 DropdownMenuItem(text = { Text(stringResource(R.string.remove_from_playlist)) }, onClick = {
                                                     entryMenu = false
                                                     scope.launch { library.removeEntries(playlistId, listOf(row.entry.id)) }

@@ -37,6 +37,15 @@ class DownloadTest {
             ex.responseHeaders.add("Location", "http://evil.example/song")
             ex.sendResponseHeaders(302, -1); ex.close()
         }
+        createContext("/headers") { ex ->
+            if (ex.requestHeaders.getFirst("X-Ahoy-Test") == "present") {
+                ex.sendResponseHeaders(200, body.size.toLong())
+                ex.responseBody.use { it.write(body) }
+            } else {
+                ex.sendResponseHeaders(403, -1)
+                ex.close()
+            }
+        }
         start()
     }
     private val base = "http://127.0.0.1:${server.address.port}"
@@ -44,8 +53,8 @@ class DownloadTest {
 
     @After fun stop() { server.stop(0); part.delete() }
 
-    private fun get(path: String, checksum: Checksum? = Checksum("MD5", md5)) = runBlocking {
-        download(DownloadRequest("$base$path", setOf("127.0.0.1"), checksum), part, { _, _ -> }, requireHttps = false)
+    private fun get(path: String, checksum: Checksum? = Checksum("MD5", md5), headers: Map<String, String> = emptyMap()) = runBlocking {
+        download(DownloadRequest("$base$path", setOf("127.0.0.1"), checksum, headers), part, { _, _ -> }, requireHttps = false)
     }
 
     @Test fun cutOffDownloadResumesAndPassesChecksum() {
@@ -75,6 +84,12 @@ class DownloadTest {
         try { runBlocking { download(DownloadRequest("$base/song", setOf("127.0.0.1")), part) }; fail() } catch (e: DownloadException) {
             assertEquals(DownloadException.Reason.NOT_HTTPS, e.reason)
         }
+    }
+
+    @Test fun providerHeadersAreSentOnDownload() {
+        part.delete()
+        get("/headers", headers = mapOf("X-Ahoy-Test" to "present"))
+        assertArrayEquals(body, part.readBytes())
     }
 
     @Test fun suffixEntriesMatchSubdomainsOnly() {

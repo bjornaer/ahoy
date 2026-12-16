@@ -21,6 +21,8 @@ data class DownloadRequest(
     val url: String,
     val allowedHosts: Set<String>,
     val checksum: Checksum? = null,
+    /** Provider-required headers, repeated on every allowlisted redirect hop. */
+    val headers: Map<String, String> = emptyMap(),
 )
 
 /** A refusal or a server answer. Other IOExceptions are network trouble and always retryable. */
@@ -87,6 +89,7 @@ private fun connect(request: DownloadRequest, offset: Long, requireHttps: Boolea
             instanceFollowRedirects = false // each hop must pass the checks above
             connectTimeout = 15_000
             readTimeout = 30_000
+            request.headers.forEach { (name, value) -> setRequestProperty(name, value) }
             if (offset > 0) setRequestProperty("Range", "bytes=$offset-")
         }
         if (conn.responseCode !in 301..308 || conn.responseCode == 304) return conn

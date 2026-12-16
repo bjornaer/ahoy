@@ -40,11 +40,20 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
+import `in`.schlk.ahoy.importer.free.InternetArchiveSource
+import `in`.schlk.ahoy.importer.free.JamendoSource
+import `in`.schlk.ahoy.importer.streaming.SecretStore
+import `in`.schlk.ahoy.importer.streaming.SpotifyAudioAcquirer
+import `in`.schlk.ahoy.importer.streaming.SpotifyDeviceAuth
+import `in`.schlk.ahoy.importer.streaming.SpotifyPlaylistProvider
+import `in`.schlk.ahoy.importer.streaming.YouTubeAudioAcquirer
+import `in`.schlk.ahoy.importer.streaming.YouTubePlaylistProvider
 import `in`.schlk.ahoy.library.Library
 import `in`.schlk.ahoy.library.ScanWorker
 import `in`.schlk.ahoy.player.PlaybackService
+import java.io.File
 
-enum class Screen { SONGS, SETTINGS, TRASH, PLAYLISTS, PLAYLIST, NOW_PLAYING, IMPORT, STREAM_IMPORT, DUPLICATES }
+enum class Screen { SONGS, SETTINGS, TRASH, CREDITS, PLAYLISTS, PLAYLIST, NOW_PLAYING, IMPORT, STREAM_IMPORT, FREE_MUSIC, DUPLICATES }
 
 class MainActivity : ComponentActivity() {
     private var controllerFuture: ListenableFuture<MediaController>? = null
@@ -70,6 +79,16 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) ScanWorker.enqueue(this) // spec: scan when the app opens
         val library = Library.get(this)
+        val spotifyAuth = SpotifyDeviceAuth(this)
+        val spotifyProvider = SpotifyPlaylistProvider(spotifyAuth)
+        val spotifyAcquirer = SpotifyAudioAcquirer(spotifyAuth)
+        val youtubeProvider = YouTubePlaylistProvider(this)
+        val youtubeAcquirer = YouTubeAudioAcquirer(this)
+        val jamendoSecrets = SecretStore(this, "jamendo_credentials")
+        val freeSources = listOf(
+            InternetArchiveSource(),
+            JamendoSource(clientId = { jamendoSecrets.get("client_id") }, cacheDir = File(cacheDir, "jamendo")),
+        )
         consumeAudioIntent(intent)
         setContent {
             var themeId by rememberSaveable { mutableStateOf(savedTheme) }
@@ -89,11 +108,14 @@ class MainActivity : ComponentActivity() {
                         var beforeNowPlaying by rememberSaveable { mutableStateOf(Screen.SONGS) }
                         var importService by rememberSaveable { mutableStateOf(ImportService.FILE) }
                         var importReturn by rememberSaveable { mutableStateOf(Screen.SONGS) }
+                        var freeQuery by rememberSaveable { mutableStateOf("") }
+                        var freeEntryId by rememberSaveable { mutableStateOf<String?>(null) }
                         BackHandler(enabled = screen != Screen.SONGS) {
                             screen = when (screen) {
-                                Screen.TRASH -> Screen.SETTINGS
+                                Screen.TRASH, Screen.CREDITS -> Screen.SETTINGS
                                 Screen.PLAYLIST -> Screen.PLAYLISTS
                                 Screen.NOW_PLAYING -> beforeNowPlaying
+                                Screen.FREE_MUSIC -> if (freeEntryId != null) Screen.PLAYLIST else Screen.SONGS
                                 else -> Screen.SONGS
                             }
                         }
@@ -108,7 +130,7 @@ class MainActivity : ComponentActivity() {
                                 // Screens draw their own Scaffold; the navigation bar below takes the system nav inset.
                                 Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets.navigationBars)) {
                                     when (screen) {
-                                        Screen.SETTINGS -> SettingsScreen(library, themeId, onTheme = { themeId = it; ThemeSetting.save(this@MainActivity, it) }, back = { screen = Screen.SONGS }, openTrash = { screen = Screen.TRASH })
+                                        Screen.SETTINGS -> SettingsScreen(library, themeId, onTheme = { themeId = it; ThemeSetting.save(this@MainActivity, it) }, back = { screen = Screen.SONGS }, openTrash = { screen = Screen.TRASH }, openCredits = { screen = Screen.CREDITS })
                                         Screen.IMPORT -> ImportScreen(
                                             library,
                                             back = { screen = importReturn },
@@ -119,9 +141,24 @@ class MainActivity : ComponentActivity() {
                                             library,
                                             back = { screen = Screen.SONGS },
                                             openPlaylist = { playlistId = it; screen = Screen.PLAYLIST },
+                                            urlProvider = when (importService) {
+                                                ImportService.SPOTIFY -> spotifyProvider
+                                                ImportService.YOUTUBE -> youtubeProvider
+                                                else -> null
+                                            },
+                                            youtubeAcquirer = youtubeAcquirer,
+                                        )
+                                        Screen.FREE_MUSIC -> FreeMusicScreen(
+                                            library,
+                                            freeSources,
+                                            freeQuery,
+                                            freeEntryId,
+                                            back = { screen = if (freeEntryId != null) Screen.PLAYLIST else Screen.SONGS },
+                                            openPlaylist = { playlistId = it; screen = Screen.PLAYLIST },
                                         )
                                         Screen.DUPLICATES -> DuplicatesScreen(library, play, back = { screen = Screen.SONGS })
                                         Screen.TRASH -> TrashScreen(library, back = { screen = Screen.SETTINGS })
+                                        Screen.CREDITS -> CreditsScreen(library, back = { screen = Screen.SETTINGS })
                                         Screen.PLAYLISTS -> PlaylistsScreen(library, open = { playlistId = it; screen = Screen.PLAYLIST })
                                         Screen.PLAYLIST -> PlaylistScreen(
                                             library,
@@ -129,6 +166,13 @@ class MainActivity : ComponentActivity() {
                                             play,
                                             back = { screen = Screen.PLAYLISTS },
                                             addFromComputer = { importReturn = Screen.PLAYLIST; screen = Screen.IMPORT },
+                                            spotifyAcquirer = spotifyAcquirer,
+                                            youtubeAcquirer = youtubeAcquirer,
+                                            searchFreeMusic = { entryId, query ->
+                                                freeEntryId = entryId
+                                                freeQuery = query
+                                                screen = Screen.FREE_MUSIC
+                                            },
                                         )
                                         else -> SongsScreen(
                                             library,
@@ -136,6 +180,7 @@ class MainActivity : ComponentActivity() {
                                             openSettings = { screen = Screen.SETTINGS },
                                             openImport = { importReturn = Screen.SONGS; screen = Screen.IMPORT },
                                             openStreaming = { importService = it; screen = Screen.STREAM_IMPORT },
+                                            openFreeMusic = { freeEntryId = null; freeQuery = ""; screen = Screen.FREE_MUSIC },
                                             openDuplicates = { screen = Screen.DUPLICATES },
                                         )
                                     }
@@ -145,7 +190,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                                     NavigationBarItem(
-                                        selected = screen in setOf(Screen.SONGS, Screen.SETTINGS, Screen.TRASH, Screen.IMPORT, Screen.STREAM_IMPORT, Screen.DUPLICATES),
+                                        selected = screen in setOf(Screen.SONGS, Screen.SETTINGS, Screen.TRASH, Screen.CREDITS, Screen.IMPORT, Screen.STREAM_IMPORT, Screen.FREE_MUSIC, Screen.DUPLICATES),
                                         onClick = { screen = Screen.SONGS },
                                         icon = { Icon(Icons.Default.Home, null) },
                                         label = { Text(stringResource(R.string.songs)) },

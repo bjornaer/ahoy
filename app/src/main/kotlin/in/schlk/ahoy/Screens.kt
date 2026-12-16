@@ -61,12 +61,15 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import `in`.schlk.ahoy.importer.streaming.SecretStore
 import `in`.schlk.ahoy.library.Library
 import `in`.schlk.ahoy.library.LibraryException
 import `in`.schlk.ahoy.library.Song
@@ -99,6 +102,7 @@ fun SongsScreen(
     openSettings: () -> Unit,
     openImport: () -> Unit,
     openStreaming: (ImportService) -> Unit,
+    openFreeMusic: () -> Unit,
     openDuplicates: () -> Unit,
 ) {
     val songs by library.songs.collectAsStateWithLifecycle(emptyList())
@@ -110,6 +114,7 @@ fun SongsScreen(
     val duplicateCount by produceState(0, songs) { value = library.duplicates().size }
     var refreshing by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<Song?>(null) }
+    var details by remember { mutableStateOf<Song?>(null) }
     var adding by remember { mutableStateOf<List<String>?>(null) }
     var confirmDelete by remember { mutableStateOf<Pair<List<String>, List<String>>?>(null) }
     var selected by rememberSaveable { mutableStateOf(listOf<String>()) }
@@ -176,8 +181,7 @@ fun SongsScreen(
                                 DropdownMenuItem(text = { Text(stringResource(R.string.playlist_from_file)) }, onClick = { importMenu = false; openStreaming(ImportService.FILE) })
                                 DropdownMenuItem(text = { Text(stringResource(R.string.spotify)) }, onClick = { importMenu = false; openStreaming(ImportService.SPOTIFY) })
                                 DropdownMenuItem(text = { Text(stringResource(R.string.youtube)) }, onClick = { importMenu = false; openStreaming(ImportService.YOUTUBE) })
-                                // Enabled by the free-source stage, after its catalogue clients are installed.
-                                DropdownMenuItem(text = { Text(stringResource(R.string.free_music)) }, enabled = false, onClick = {})
+                                DropdownMenuItem(text = { Text(stringResource(R.string.free_music)) }, onClick = { importMenu = false; openFreeMusic() })
                             }
                         }
                         Spacer(Modifier.width(8.dp))
@@ -229,6 +233,7 @@ fun SongsScreen(
                             onClick = { if (selected.isNotEmpty()) toggle() else play(shown.map { it.id }, index) },
                             onLongClick = { toggle() },
                             onAdd = { adding = listOf(song.id) },
+                            onDetails = { details = song },
                             onRename = { renaming = song },
                             onDelete = { askTrash(listOf(song.id)) },
                         )
@@ -239,6 +244,7 @@ fun SongsScreen(
     }
 
     renaming?.let { song -> RenameDialog(library, song, onDone = { renaming = null }) }
+    details?.let { song -> SongDetailsDialog(song, onDone = { details = null }) }
     adding?.let { ids ->
         AddToPlaylistDialog(library, ids, onDone = { name ->
             adding = null
@@ -264,6 +270,7 @@ private fun SongRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onAdd: () -> Unit,
+    onDetails: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -282,6 +289,7 @@ private fun SongRow(
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.more)) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text(stringResource(R.string.details)) }, onClick = { menu = false; onDetails() })
                     DropdownMenuItem(text = { Text(stringResource(R.string.add_to_playlist)) }, onClick = { menu = false; onAdd() })
                     DropdownMenuItem(text = { Text(stringResource(R.string.rename)) }, onClick = { menu = false; onRename() })
                     DropdownMenuItem(text = { Text(stringResource(R.string.delete)) }, onClick = { menu = false; onDelete() })
@@ -338,11 +346,18 @@ private fun RenameDialog(library: Library, song: Song, onDone: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(library: Library, themeId: String, onTheme: (String) -> Unit, back: () -> Unit, openTrash: () -> Unit) {
+fun SettingsScreen(library: Library, themeId: String, onTheme: (String) -> Unit, back: () -> Unit, openTrash: () -> Unit, openCredits: () -> Unit) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
     var scanning by remember { mutableStateOf(false) }
     var showNotices by remember { mutableStateOf(false) }
+    val secrets = remember { SecretStore(context, "jamendo_credentials") }
+    var jamendoClientId by remember { mutableStateOf(secrets.get("client_id").orEmpty()) }
+    var allowMobileData by remember { mutableStateOf(ImportSettings.allowMobileData(context)) }
+    val metadataSecrets = remember { SecretStore(context, "metadata_credentials") }
+    var audioDbKey by remember { mutableStateOf(metadataSecrets.get("audiodb_api_key").orEmpty()) }
+    var lastFmKey by remember { mutableStateOf(metadataSecrets.get("lastfm_api_key").orEmpty()) }
     Scaffold(containerColor = Color.Transparent, topBar = {
         TopAppBar(
             colors = barColors(),
@@ -363,6 +378,57 @@ fun SettingsScreen(library: Library, themeId: String, onTheme: (String) -> Unit,
                     Toast.makeText(context, R.string.rebuilt_playlists, Toast.LENGTH_SHORT).show()
                 }
             }) { Text(stringResource(R.string.rebuild_playlists)) }
+            OutlinedButton(onClick = { uriHandler.openUri("https://devportal.jamendo.com/") }, colors = onGradientButtonColors()) {
+                Text(stringResource(R.string.get_jamendo_client_id))
+            }
+            OutlinedTextField(
+                value = jamendoClientId,
+                onValueChange = { jamendoClientId = it },
+                label = { Text(stringResource(R.string.jamendo_client_id)) },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedButton(onClick = {
+                if (jamendoClientId.isBlank()) secrets.clear("client_id") else secrets.put("client_id", jamendoClientId.trim())
+                Toast.makeText(context, R.string.credentials_saved, Toast.LENGTH_SHORT).show()
+            }, colors = onGradientButtonColors()) { Text(stringResource(R.string.save)) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = allowMobileData, onCheckedChange = {
+                    allowMobileData = it
+                    ImportSettings.setAllowMobileData(context, it)
+                })
+                Text(stringResource(R.string.allow_mobile_data))
+            }
+            Text(stringResource(R.string.optional_provider_hint), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(12.dp))
+            OutlinedButton(onClick = { uriHandler.openUri("https://www.theaudiodb.com/api.php") }, colors = onGradientButtonColors()) {
+                Text(stringResource(R.string.get_audiodb_key))
+            }
+            OutlinedTextField(
+                value = audioDbKey,
+                onValueChange = { audioDbKey = it },
+                label = { Text(stringResource(R.string.audiodb_api_key)) },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedButton(onClick = { uriHandler.openUri("https://www.last.fm/api/account/create") }, colors = onGradientButtonColors()) {
+                Text(stringResource(R.string.get_lastfm_key))
+            }
+            OutlinedTextField(
+                value = lastFmKey,
+                onValueChange = { lastFmKey = it },
+                label = { Text(stringResource(R.string.lastfm_api_key)) },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedButton(onClick = {
+                if (audioDbKey.isBlank()) metadataSecrets.clear("audiodb_api_key") else metadataSecrets.put("audiodb_api_key", audioDbKey.trim())
+                if (lastFmKey.isBlank()) metadataSecrets.clear("lastfm_api_key") else metadataSecrets.put("lastfm_api_key", lastFmKey.trim())
+                Toast.makeText(context, R.string.credentials_saved, Toast.LENGTH_SHORT).show()
+            }, colors = onGradientButtonColors()) { Text(stringResource(R.string.save)) }
+            OutlinedButton(onClick = openCredits, colors = onGradientButtonColors()) { Text(stringResource(R.string.credits)) }
             OutlinedButton(onClick = { showNotices = true }, colors = onGradientButtonColors()) {
                 Text(stringResource(R.string.show_streaming_notices))
             }

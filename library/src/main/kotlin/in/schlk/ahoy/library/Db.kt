@@ -93,6 +93,31 @@ data class DuplicateDecision(
     @ColumnInfo(name = "decided_at") val decidedAt: Long,
 )
 
+@Entity(tableName = "download_job", indices = [Index("entry_id"), Index("state")])
+data class DownloadJob(
+    @PrimaryKey val id: String,
+    val source: String,
+    val url: String,
+    @ColumnInfo(name = "allowed_hosts") val allowedHosts: String,
+    @ColumnInfo(name = "checksum_algorithm") val checksumAlgorithm: String? = null,
+    @ColumnInfo(name = "checksum_hex") val checksumHex: String? = null,
+    val format: String,
+    val title: String,
+    val artist: String,
+    val album: String? = null,
+    @ColumnInfo(name = "duration_ms") val durationMs: Long? = null,
+    @ColumnInfo(name = "page_url") val pageUrl: String? = null,
+    @ColumnInfo(name = "licence_url") val licenceUrl: String? = null,
+    val credit: String? = null,
+    @ColumnInfo(name = "entry_id") val entryId: String? = null,
+    val state: String = "queued",
+    val error: String? = null,
+    @ColumnInfo(name = "song_id") val songId: String? = null,
+    @ColumnInfo(name = "bytes_done") val bytesDone: Long = 0,
+    @ColumnInfo(name = "bytes_total") val bytesTotal: Long? = null,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+)
+
 @Entity(tableName = "import_job")
 data class ImportJob(
     @PrimaryKey val id: String,
@@ -188,12 +213,28 @@ interface LibraryDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(decision: DuplicateDecision)
     @Query("UPDATE playlist_entry SET song_id = :to WHERE song_id = :from") suspend fun moveEntries(from: String, to: String)
 
+    @Query("SELECT * FROM download_job ORDER BY created_at")
+    fun downloads(): Flow<List<DownloadJob>>
+
+    @Query("SELECT * FROM download_job WHERE id = :id")
+    suspend fun downloadJob(id: String): DownloadJob?
+
+    @Query("SELECT * FROM download_job WHERE state IN ('queued', 'running') ORDER BY created_at")
+    suspend fun pendingDownloads(): List<DownloadJob>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(job: DownloadJob)
+
+    @Query("UPDATE download_job SET state = 'queued' WHERE state = 'running'")
+    suspend fun requeueRunningDownloads()
+
     @Query("SELECT * FROM journal") suspend fun journal(): List<Journal>
     @Insert suspend fun insert(row: Journal)
     @Query("DELETE FROM journal WHERE id = :id") suspend fun deleteJournal(id: String)
 
     @Insert suspend fun insert(playlist: Playlist)
     @Insert suspend fun insert(entry: PlaylistEntry)
+    @Update suspend fun update(entry: PlaylistEntry)
     @Update suspend fun update(playlist: Playlist)
 
     @Query("SELECT p.*, (SELECT COUNT(*) FROM playlist_entry e WHERE e.playlist_id = p.id) AS count FROM playlist p ORDER BY p.name COLLATE NOCASE")
@@ -221,6 +262,9 @@ interface LibraryDao {
     @Query("SELECT COUNT(*) FROM playlist_entry WHERE playlist_id = :playlistId")
     suspend fun entryCount(playlistId: String): Int
 
+    @Query("DELETE FROM playlist_entry WHERE song_id IS NULL AND expires_at IS NOT NULL AND expires_at < :now")
+    suspend fun deleteExpiredEntries(now: Long): Int
+
     @Query("SELECT * FROM playlist_entry WHERE song_id IS NULL AND wanted_title IS NOT NULL")
     suspend fun wantedEntries(): List<PlaylistEntry>
 
@@ -232,8 +276,8 @@ interface LibraryDao {
 }
 
 @Database(
-    entities = [Song::class, Playlist::class, PlaylistEntry::class, DuplicateDecision::class, ImportJob::class, Journal::class],
-    version = 3,
+    entities = [Song::class, Playlist::class, PlaylistEntry::class, DuplicateDecision::class, ImportJob::class, Journal::class, DownloadJob::class],
+    version = 4,
     exportSchema = true,
 )
 abstract class AhoyDb : RoomDatabase() {
@@ -251,6 +295,21 @@ abstract class AhoyDb : RoomDatabase() {
                 db.execSQL("ALTER TABLE playlist_entry ADD COLUMN wanted_source TEXT")
                 db.execSQL("ALTER TABLE playlist_entry ADD COLUMN wanted_remote_id TEXT")
                 db.execSQL("ALTER TABLE playlist_entry ADD COLUMN wanted_page_url TEXT")
+            }
+        }
+
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""CREATE TABLE IF NOT EXISTS `download_job` (
+                    `id` TEXT NOT NULL, `source` TEXT NOT NULL, `url` TEXT NOT NULL,
+                    `allowed_hosts` TEXT NOT NULL, `checksum_algorithm` TEXT, `checksum_hex` TEXT,
+                    `format` TEXT NOT NULL, `title` TEXT NOT NULL, `artist` TEXT NOT NULL,
+                    `album` TEXT, `duration_ms` INTEGER, `page_url` TEXT, `licence_url` TEXT,
+                    `credit` TEXT, `entry_id` TEXT, `state` TEXT NOT NULL, `error` TEXT,
+                    `song_id` TEXT, `bytes_done` INTEGER NOT NULL, `bytes_total` INTEGER,
+                    `created_at` INTEGER NOT NULL, PRIMARY KEY(`id`))""")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_download_job_entry_id` ON `download_job` (`entry_id`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_download_job_state` ON `download_job` (`state`)")
             }
         }
     }

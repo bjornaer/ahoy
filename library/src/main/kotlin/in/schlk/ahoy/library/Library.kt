@@ -50,8 +50,16 @@ class Library(
     val songs = dao.songs()
     val trashed = dao.trashed()
     val playlists = dao.playlistSummaries()
+    val downloads = dao.downloads()
 
     fun entries(playlistId: String) = dao.entriesWithSongs(playlistId)
+
+    suspend fun entriesNow(playlistId: String) = dao.entries(playlistId)
+    suspend fun downloadJob(id: String) = dao.downloadJob(id)
+    suspend fun upsert(job: DownloadJob) = dao.upsert(job)
+    suspend fun pendingDownloads() = dao.pendingDownloads()
+    suspend fun requeueRunningDownloads() = dao.requeueRunningDownloads()
+    suspend fun songByFileName(name: String) = dao.songByName(name)
 
     suspend fun playlistNamesUsing(songId: String) = dao.playlistNamesUsing(songId)
 
@@ -149,6 +157,17 @@ class Library(
         syncPlaylistFiles()
     }
 
+    /** Best-effort metadata enrichment never changes the audio file or provenance. */
+    suspend fun updateSongMetadata(songId: String, title: String, artist: String, album: String) = locked {
+        val song = dao.song(songId) ?: fail(LibraryException.Problem.NOT_FOUND)
+        dao.update(song.copy(
+            title = title.ifBlank { song.title },
+            artist = artist.ifBlank { song.artist },
+            album = album.ifBlank { song.album },
+        ))
+        syncPlaylistFiles()
+    }
+
     /** Moves the file to .trash/<id>.<ext>; [restore] undoes it for 30 days. */
     suspend fun trash(songId: String) = locked {
         val song = dao.song(songId)?.takeIf { it.state != SongState.TRASHED } ?: fail(LibraryException.Problem.NOT_FOUND)
@@ -237,6 +256,7 @@ class Library(
         }
         for (gone in orphans) if (gone.state != SongState.MISSING) dao.update(gone.copy(state = SongState.MISSING))
 
+        if (dao.deleteExpiredEntries(now()) > 0) dao.renumberEntries()
         val present = dao.liveSongs().filter { it.state == SongState.PRESENT }
         for (entry in dao.wantedEntries()) {
             val want = WantedTrack(
@@ -317,6 +337,7 @@ class Library(
                     wantedTitle = want.title, wantedArtist = want.artist, wantedAlbum = want.album,
                     wantedDurationMs = want.durationMs, wantedIsrc = want.isrc,
                     wantedSource = want.source, wantedRemoteId = want.remoteId, wantedPageUrl = want.pageUrl,
+                    expiresAt = if (want.source == "YOUTUBE" && songId == null) timestamp + YOUTUBE_WANTED_KEEP_MS else null,
                 ))
             }
             dao.playlist(id)?.let { dao.update(it.copy(updatedAt = timestamp)) }
@@ -483,6 +504,7 @@ class Library(
     companion object {
         const val KEEP_BOTH = "keep_both"
         const val TRASH_KEEP_MS = 30L * 24 * 60 * 60 * 1000
+        const val YOUTUBE_WANTED_KEEP_MS = 30L * 24 * 60 * 60 * 1000
         val AUDIO_EXTENSIONS = setOf("mp3", "m4a", "aac", "flac", "ogg", "opus", "wav")
 
         @Volatile private var instance: Library? = null
@@ -493,7 +515,7 @@ class Library(
 
         private fun create(app: Context) = Library(
             db = Room.databaseBuilder(app, AhoyDb::class.java, "ahoy.db")
-                .addMigrations(AhoyDb.MIGRATION_1_2, AhoyDb.MIGRATION_2_3)
+                .addMigrations(AhoyDb.MIGRATION_1_2, AhoyDb.MIGRATION_2_3, AhoyDb.MIGRATION_3_4)
                 .build(),
             root = MediaDirsRoot(app),
             readTags = ::readTags,

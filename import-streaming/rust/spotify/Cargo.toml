@@ -1,0 +1,23 @@
+[package]
+name = "ahoy-spotify"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+hex = "0.4"
+jni = "0.21"
+librespot-core = { version = "=0.8.0", default-features = false, features = ["rustls-tls-webpki-roots"] }
+librespot-metadata = { version = "=0.8.0", default-features = false, features = ["rustls-tls-webpki-roots"] }
+serde_json = "1.0"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
+# librespot 0.8.0's build script is incompatible with vergen 9.1 (upstream #1683).
+vergen = "=9.0.6"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

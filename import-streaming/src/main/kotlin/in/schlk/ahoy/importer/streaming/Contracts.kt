@@ -1,6 +1,5 @@
 package `in`.schlk.ahoy.importer.streaming
 
-import android.util.Log
 import kotlinx.coroutines.flow.Flow
 import java.io.File
 
@@ -47,19 +46,4 @@ sealed interface Acquired {
 interface AudioAcquirer {
     val id: ProviderId
     suspend fun acquire(track: RemoteTrack, incomingDir: File): Acquired
-}
-
-/** Placeholder replaced by the device-paired librespot backend in the URL-import stage. */
-class SpotifyAudioAcquirer : AudioAcquirer {
-    override val id = ProviderId.SPOTIFY
-
-    override suspend fun acquire(track: RemoteTrack, incomingDir: File): Acquired {
-        Log.i(TAG, "acquire: ${track.artists.joinToString()} - ${track.title} (isrc=${track.isrc}) -> placeholder, nothing fetched")
-        return Acquired.Unavailable(PLACEHOLDER)
-    }
-
-    companion object {
-        const val PLACEHOLDER = "Spotify download placeholder: not implemented in this build"
-        private const val TAG = "SpotifyAudioAcquirer"
-    }
 }

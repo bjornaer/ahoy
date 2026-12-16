@@ -58,4 +58,21 @@ class MigrationTest {
         }
         context.deleteDatabase(name)
     }
+
+    @Test fun downloadQueueIsCreatedAtVersionFour() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val name = "migration-download-test"
+        context.deleteDatabase(name)
+        helper.createDatabase(name, 3).close()
+        helper.runMigrationsAndValidate(name, 4, true, AhoyDb.MIGRATION_3_4).apply {
+            execSQL("INSERT INTO download_job (id, source, url, allowed_hosts, format, title, artist, state, bytes_done, created_at) VALUES ('j', 'archive', 'https://archive.org/file', 'archive.org', 'mp3', 'Title', 'Artist', 'queued', 0, 1)")
+            query("SELECT state, title FROM download_job WHERE id = 'j'").use {
+                it.moveToFirst()
+                assertEquals("queued", it.getString(0))
+                assertEquals("Title", it.getString(1))
+            }
+            close()
+        }
+        context.deleteDatabase(name)
+    }
 }

@@ -152,6 +152,15 @@ class PlaylistTest {
         assertEquals("https://open.spotify.com/track/two", entries[1].wantedPageUrl)
     }
 
+    @Test fun scanPurgesOnlyExpiredUnmatchedYouTubeEntries() = runBlocking {
+        val p = lib.importPlaylist("Mix", listOf(WantedTrack("Video", "Channel", null, null, null, "YOUTUBE", "video", "https://youtube.com/watch?v=video") to null), null)
+        val entry = dao.entries(p).single()
+        assertTrue(entry.expiresAt != null)
+        dao.update(entry.copy(expiresAt = 1))
+        lib.scan()
+        assertTrue(dao.entries(p).isEmpty())
+    }
+
     @Test fun assignSongLinksAnExistingWantedEntry() = runBlocking {
         val p = lib.importPlaylist("Mix", listOf(WantedTrack("T a", "Art", null, 61_000, null) to null), null)
         val id = song("a.mp3")

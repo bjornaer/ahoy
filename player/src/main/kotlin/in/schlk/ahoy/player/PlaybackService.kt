@@ -3,6 +3,7 @@
 
 package `in`.schlk.ahoy.player
 
+import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
@@ -25,6 +26,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import java.io.File
 import java.io.FileNotFoundException
 
 /**
@@ -86,7 +88,7 @@ class PlaybackService : MediaSessionService() {
     private inner class Callback : MediaSession.Callback {
         // Controllers send ids only (Media3 strips URIs on the way in); rebuild full items here.
         override fun onAddMediaItems(session: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: MutableList<MediaItem>) =
-            scope.future { library.songs(mediaItems.map { it.mediaId }).map(::toMediaItem) }
+            scope.future { library.songs(mediaItems.map { it.mediaId }).map { toMediaItem(applicationContext, it) } }
 
         override fun onPlaybackResumption(mediaSession: MediaSession, controller: MediaSession.ControllerInfo) =
             scope.future { loadSaved() ?: error("nothing to resume") }
@@ -110,8 +112,8 @@ class PlaybackService : MediaSessionService() {
         val songs = library.songs(ids).ifEmpty { return null }
         val currentId = ids.getOrNull(saved.getInt(KEY_INDEX, 0))
         val index = songs.indexOfFirst { it.id == currentId }
-        return if (index >= 0) MediaItemsWithStartPosition(songs.map(::toMediaItem), index, saved.getLong(KEY_POSITION, 0))
-        else MediaItemsWithStartPosition(songs.map(::toMediaItem), 0, 0) // current song was purged: start over
+        return if (index >= 0) MediaItemsWithStartPosition(songs.map { toMediaItem(applicationContext, it) }, index, saved.getLong(KEY_POSITION, 0))
+        else MediaItemsWithStartPosition(songs.map { toMediaItem(applicationContext, it) }, 0, 0) // current song was purged: start over
     }
 
     private suspend fun restore() {
@@ -132,7 +134,7 @@ class PlaybackService : MediaSessionService() {
         const val KEY_SHUFFLE = "shuffle"
         const val KEY_REPEAT = "repeat"
 
-        fun toMediaItem(song: Song): MediaItem = MediaItem.Builder()
+        fun toMediaItem(context: Context, song: Song): MediaItem = MediaItem.Builder()
             .setMediaId(song.id)
             .setUri("$SCHEME://song/${song.id}")
             .setMediaMetadata(
@@ -140,6 +142,7 @@ class PlaybackService : MediaSessionService() {
                     .setTitle(song.title)
                     .setArtist(song.artist.ifEmpty { null })
                     .setAlbumTitle(song.album.ifEmpty { null })
+                    .setArtworkData(File(context.filesDir, "art/${song.id}").takeIf { it.isFile }?.readBytes())
                     .setDurationMs(song.durationMs.takeIf { it > 0 })
                     .setIsPlayable(true)
                     .setIsBrowsable(false)
