@@ -36,4 +36,6 @@ dependencies {
     implementation("sh.calvin.reorderable:reorderable:3.1.0") // drag to reorder playlists (Apache-2.0)
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
+
+    testImplementation("junit:junit:4.13.2") // same JUnit the other modules test with
 }

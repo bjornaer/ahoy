@@ -58,4 +58,6 @@
         <item quantity="many">%d seleccionadas</item>
         <item quantity="other">%d seleccionadas</item>
     </plurals>
+    <string name="theme">Tema</string>
+    <string name="theme_system">Sistema</string>
 </resources>

@@ -25,6 +25,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -38,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -143,8 +145,9 @@ fun PlaylistsScreen(library: Library, open: (String) -> Unit) {
     var renaming by remember { mutableStateOf<PlaylistSummary?>(null) }
     var deleting by remember { mutableStateOf<PlaylistSummary?>(null) }
     val scope = rememberCoroutineScope()
-    Scaffold(topBar = {
+    Scaffold(containerColor = Color.Transparent, topBar = {
         TopAppBar(
+            colors = barColors(),
             title = { Text(stringResource(R.string.playlists)) },
             actions = { IconButton(onClick = { creating = true }) { Icon(Icons.Default.Add, stringResource(R.string.new_playlist)) } },
         )
@@ -154,6 +157,7 @@ fun PlaylistsScreen(library: Library, open: (String) -> Unit) {
             items(playlists, key = { it.playlist.id }) { summary ->
                 var menu by remember { mutableStateOf(false) }
                 ListItem(
+                    colors = rowColors(),
                     headlineContent = { Text(summary.playlist.name, maxLines = 1) },
                     supportingContent = { Text(pluralStringResource(R.plurals.n_songs, summary.count, summary.count)) },
                     trailingContent = {
@@ -208,8 +212,9 @@ fun PlaylistScreen(library: Library, playlistId: String, play: (ids: List<String
         play(playable.map { it.song!!.id }, row?.let { playable.indexOf(it) }?.coerceAtLeast(0) ?: 0)
     }
 
-    Scaffold(topBar = {
+    Scaffold(containerColor = Color.Transparent, topBar = {
         TopAppBar(
+            colors = barColors(),
             title = { Text(name, maxLines = 1) },
             navigationIcon = { IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) } },
             actions = { IconButton(onClick = { playFrom(null) }) { Icon(Icons.Default.PlayArrow, stringResource(R.string.play_all)) } },
@@ -221,9 +226,10 @@ fun PlaylistScreen(library: Library, playlistId: String, play: (ids: List<String
                 ReorderableItem(reorder, key = row.entry.id) { dragging ->
                     val song = row.song
                     val missing = !row.playable() || song?.state == SongState.MISSING
-                    Surface(tonalElevation = if (dragging) 6.dp else 0.dp) {
+                    Surface(color = if (dragging) MaterialTheme.colorScheme.surface else Color.Transparent, shadowElevation = if (dragging) 6.dp else 0.dp) {
                         Column {
                             ListItem(
+                                colors = rowColors(),
                                 modifier = Modifier.clickable(enabled = row.playable()) { playFrom(row) }.let { if (missing) it.alpha(0.5f) else it },
                                 leadingContent = {
                                     IconButton(

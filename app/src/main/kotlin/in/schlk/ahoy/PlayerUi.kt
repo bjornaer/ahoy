@@ -19,15 +19,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -38,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -93,13 +98,21 @@ private fun Artwork(meta: MediaMetadata, modifier: Modifier) {
     }
     val shaped = modifier.clip(RoundedCornerShape(12.dp))
     if (bitmap != null) Image(bitmap, null, shaped, contentScale = ContentScale.Crop)
-    else Box(shaped.background(MaterialTheme.colorScheme.secondaryContainer))
+    else Box(shaped.background(MaterialTheme.colorScheme.surfaceVariant))
+}
+
+/** Play/pause on an accent disc; the icon takes the surface colour (onPrimary). */
+@Composable
+private fun AccentPlayPause(player: Player) {
+    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
+        PlayPauseButton(player)
+    }
 }
 
 @Composable
 fun MiniPlayer(player: Player, open: () -> Unit, modifier: Modifier = Modifier) {
     val snap = rememberPlayerSnapshot(player)
-    Surface(tonalElevation = 3.dp, modifier = modifier) {
+    Surface(color = MaterialTheme.colorScheme.surface, modifier = modifier) {
         Row(
             Modifier.fillMaxWidth().clickable(onClick = open).padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -109,7 +122,7 @@ fun MiniPlayer(player: Player, open: () -> Unit, modifier: Modifier = Modifier) 
                 Text(snap.now.title?.toString().orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
                 Text(snap.now.artist?.toString() ?: stringResource(R.string.unknown_artist), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
             }
-            PlayPauseButton(player)
+            AccentPlayPause(player)
             NextButton(player)
         }
     }
@@ -119,10 +132,11 @@ fun MiniPlayer(player: Player, open: () -> Unit, modifier: Modifier = Modifier) 
 @Composable
 fun NowPlayingScreen(player: Player, back: () -> Unit) {
     val snap = rememberPlayerSnapshot(player)
-    Scaffold(topBar = {
+    Scaffold(containerColor = Color.Transparent, topBar = {
         TopAppBar(
+            colors = barColors(),
             title = { Text(stringResource(R.string.now_playing)) },
-            navigationIcon = { TextButton(onClick = back) { Text(stringResource(R.string.back)) } },
+            navigationIcon = { IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) } },
         )
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().padding(horizontal = 24.dp)) {
@@ -134,7 +148,7 @@ fun NowPlayingScreen(player: Player, back: () -> Unit) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                 ShuffleButton(player)
                 PreviousButton(player)
-                PlayPauseButton(player)
+                AccentPlayPause(player)
                 NextButton(player)
                 // Media3 default cycles off -> one -> all; spec and most players go off -> all -> one.
                 RepeatButton(player, Modifier, listOf(Player.REPEAT_MODE_OFF, Player.REPEAT_MODE_ALL, Player.REPEAT_MODE_ONE))
@@ -148,7 +162,11 @@ fun NowPlayingScreen(player: Player, back: () -> Unit) {
                     ListItem(
                         headlineContent = { Text(meta.title?.toString().orEmpty(), maxLines = 1, fontWeight = if (current) FontWeight.Bold else null) },
                         supportingContent = { Text(meta.artist?.toString() ?: stringResource(R.string.unknown_artist), maxLines = 1) },
-                        colors = if (current) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer) else ListItemDefaults.colors(),
+                        colors = if (!current) rowColors() else ListItemDefaults.colors(
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            headlineColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            supportingColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        ),
                         modifier = Modifier.clickable { player.seekTo(index, 0); player.play() },
                     )
                 }

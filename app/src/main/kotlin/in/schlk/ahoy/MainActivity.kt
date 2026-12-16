@@ -1,14 +1,12 @@
 package `in`.schlk.ahoy
 
 import android.content.ComponentName
-import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -16,6 +14,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.background
+import androidx.activity.SystemBarStyle
+import android.content.res.Configuration
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -24,17 +27,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.ui.res.stringResource
-import androidx.compose.material3.Surface
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
@@ -59,68 +56,72 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge() // also picks status bar icon colour for light/dark
+        val savedTheme = ThemeSetting.load(this)
+        // Bars match the theme from the first frame; AhoyThemed keeps them in step after that.
+        val dark = THEMES.firstOrNull { it.id == savedTheme }?.dark
+            ?: ((resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES)
+        val transparent = android.graphics.Color.TRANSPARENT
+        val barStyle = if (dark) SystemBarStyle.dark(transparent) else SystemBarStyle.light(transparent, transparent)
+        enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) ScanWorker.enqueue(this) // spec: scan when the app opens
         val library = Library.get(this)
         setContent {
-            val dark = isSystemInDarkTheme()
-            val context = LocalContext.current
-            val colors = when {
-                Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-                dark -> darkColorScheme()
-                else -> lightColorScheme()
-            }
-            MaterialTheme(colorScheme = colors) {
-                var screen by rememberSaveable { mutableStateOf(Screen.SONGS) }
-                var playlistId by rememberSaveable { mutableStateOf<String?>(null) }
-                var beforeNowPlaying by rememberSaveable { mutableStateOf(Screen.SONGS) }
-                BackHandler(enabled = screen != Screen.SONGS) {
-                    screen = when (screen) {
-                        Screen.TRASH -> Screen.SETTINGS
-                        Screen.PLAYLIST -> Screen.PLAYLISTS
-                        Screen.NOW_PLAYING -> beforeNowPlaying
-                        else -> Screen.SONGS
-                    }
-                }
-                val player = controller
-                if (screen == Screen.NOW_PLAYING && player != null) {
-                    NowPlayingScreen(player, back = { screen = beforeNowPlaying })
-                    return@MaterialTheme
-                }
-                val play: (List<String>, Int) -> Unit = { ids, index -> player?.let { playSongs(it, ids, index) } }
-                Surface {
-                    Column(Modifier.fillMaxSize()) {
-                        // Screens draw their own Scaffold; the navigation bar below takes the system nav inset.
-                        Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets.navigationBars)) {
-                            when (screen) {
-                                Screen.SETTINGS -> SettingsScreen(library, back = { screen = Screen.SONGS }, openTrash = { screen = Screen.TRASH })
-                                Screen.TRASH -> TrashScreen(library, back = { screen = Screen.SETTINGS })
-                                Screen.PLAYLISTS -> PlaylistsScreen(library, open = { playlistId = it; screen = Screen.PLAYLIST })
-                                Screen.PLAYLIST -> PlaylistScreen(library, playlistId.orEmpty(), play, back = { screen = Screen.PLAYLISTS })
-                                else -> SongsScreen(library, play, openSettings = { screen = Screen.SETTINGS })
+            var themeId by rememberSaveable { mutableStateOf(savedTheme) }
+            AhoyThemed(themeId) {
+                Box(Modifier.fillMaxSize().background(LocalGradient.current)) {
+                    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
+                        var screen by rememberSaveable { mutableStateOf(Screen.SONGS) }
+                        var playlistId by rememberSaveable { mutableStateOf<String?>(null) }
+                        var beforeNowPlaying by rememberSaveable { mutableStateOf(Screen.SONGS) }
+                        BackHandler(enabled = screen != Screen.SONGS) {
+                            screen = when (screen) {
+                                Screen.TRASH -> Screen.SETTINGS
+                                Screen.PLAYLIST -> Screen.PLAYLISTS
+                                Screen.NOW_PLAYING -> beforeNowPlaying
+                                else -> Screen.SONGS
                             }
                         }
-                        if (player != null && rememberPlayerSnapshot(player).hasQueue) {
-                            MiniPlayer(player, open = { beforeNowPlaying = screen; screen = Screen.NOW_PLAYING })
+                        val player = controller
+                        if (screen == Screen.NOW_PLAYING && player != null) {
+                            NowPlayingScreen(player, back = { screen = beforeNowPlaying })
+                            return@CompositionLocalProvider
                         }
-                        NavigationBar {
-                            NavigationBarItem(
-                                selected = screen in setOf(Screen.SONGS, Screen.SETTINGS, Screen.TRASH),
-                                onClick = { screen = Screen.SONGS },
-                                icon = { Icon(Icons.Default.Home, null) },
-                                label = { Text(stringResource(R.string.songs)) },
-                            )
-                            NavigationBarItem(
-                                selected = screen in setOf(Screen.PLAYLISTS, Screen.PLAYLIST),
-                                onClick = { screen = Screen.PLAYLISTS },
-                                icon = { Icon(Icons.AutoMirrored.Filled.List, null) },
-                                label = { Text(stringResource(R.string.playlists)) },
-                            )
-                        }
+                        val play: (List<String>, Int) -> Unit = { ids, index -> player?.let { playSongs(it, ids, index) } }
+                        run {
+                            Column(Modifier.fillMaxSize()) {
+                                // Screens draw their own Scaffold; the navigation bar below takes the system nav inset.
+                                Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets.navigationBars)) {
+                                    when (screen) {
+                                        Screen.SETTINGS -> SettingsScreen(library, themeId, onTheme = { themeId = it; ThemeSetting.save(this@MainActivity, it) }, back = { screen = Screen.SONGS }, openTrash = { screen = Screen.TRASH })
+                                        Screen.TRASH -> TrashScreen(library, back = { screen = Screen.SETTINGS })
+                                        Screen.PLAYLISTS -> PlaylistsScreen(library, open = { playlistId = it; screen = Screen.PLAYLIST })
+                                        Screen.PLAYLIST -> PlaylistScreen(library, playlistId.orEmpty(), play, back = { screen = Screen.PLAYLISTS })
+                                        else -> SongsScreen(library, play, openSettings = { screen = Screen.SETTINGS })
+                                    }
+                                }
+                                if (player != null && rememberPlayerSnapshot(player).hasQueue) {
+                                    MiniPlayer(player, open = { beforeNowPlaying = screen; screen = Screen.NOW_PLAYING })
+                                }
+                                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                                    NavigationBarItem(
+                                        selected = screen in setOf(Screen.SONGS, Screen.SETTINGS, Screen.TRASH),
+                                        onClick = { screen = Screen.SONGS },
+                                        icon = { Icon(Icons.Default.Home, null) },
+                                        label = { Text(stringResource(R.string.songs)) },
+                                    )
+                                    NavigationBarItem(
+                                        selected = screen in setOf(Screen.PLAYLISTS, Screen.PLAYLIST),
+                                        onClick = { screen = Screen.PLAYLISTS },
+                                        icon = { Icon(Icons.AutoMirrored.Filled.List, null) },
+                                        label = { Text(stringResource(R.string.playlists)) },
+                                    )
+                                }
+                            }
                     }
                 }
             }
+        }
         }
     }
 

@@ -16,6 +16,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.activity.compose.BackHandler
 import android.widget.Toast
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -50,11 +51,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.schlk.ahoy.library.Library
 import `in`.schlk.ahoy.library.LibraryException
@@ -125,9 +129,11 @@ fun SongsScreen(library: Library, play: (ids: List<String>, index: Int) -> Unit,
     }
 
     Scaffold(
+        containerColor = Color.Transparent,
         topBar = {
             if (selected.isNotEmpty()) {
                 TopAppBar(
+                    colors = barColors(),
                     title = { Text(pluralStringResource(R.plurals.n_selected, selected.size, selected.size)) },
                     navigationIcon = {
                         IconButton(onClick = { selected = emptyList() }) { Icon(Icons.Default.Close, stringResource(R.string.clear_selection)) }
@@ -139,10 +145,11 @@ fun SongsScreen(library: Library, play: (ids: List<String>, index: Int) -> Unit,
                 )
             } else {
                 TopAppBar(
+                    colors = barColors(),
                     title = { Text(stringResource(R.string.songs)) },
                     actions = {
                         Box {
-                            TextButton(onClick = { sortMenu = true }) { Text(stringResource(sort.label)) }
+                            TextButton(onClick = { sortMenu = true }, colors = onGradientButtonColors()) { Text(stringResource(sort.label)) }
                             DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
                                 SortBy.entries.forEach {
                                     DropdownMenuItem(text = { Text(stringResource(it.label)) }, onClick = { sort = it; sortMenu = false })
@@ -222,6 +229,7 @@ private fun SongRow(
     var menu by remember { mutableStateOf(false) }
     val missing = song.state == SongState.MISSING
     ListItem(
+        colors = rowColors(),
         modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick).let { if (missing) it.alpha(0.5f) else it },
         leadingContent = if (selecting) ({ Checkbox(checked = isSelected, onCheckedChange = { onClick() }) }) else null,
         headlineContent = { Text(song.title, maxLines = 1) },
@@ -289,22 +297,25 @@ private fun RenameDialog(library: Library, song: Song, onDone: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(library: Library, back: () -> Unit, openTrash: () -> Unit) {
+fun SettingsScreen(library: Library, themeId: String, onTheme: (String) -> Unit, back: () -> Unit, openTrash: () -> Unit) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var scanning by remember { mutableStateOf(false) }
-    Scaffold(topBar = {
+    Scaffold(containerColor = Color.Transparent, topBar = {
         TopAppBar(
+            colors = barColors(),
             title = { Text(stringResource(R.string.settings)) },
-            navigationIcon = { TextButton(onClick = back) { Text(stringResource(R.string.back)) } },
+            navigationIcon = { IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) } },
         )
     }) { padding ->
-        Column(Modifier.padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(enabled = !scanning, onClick = { scope.launch { scanning = true; library.refresh(); scanning = false } }) {
+        Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.theme), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 12.dp))
+            ThemePicker(themeId, onTheme)
+            TextButton(colors = onGradientButtonColors(), enabled = !scanning, onClick = { scope.launch { scanning = true; library.refresh(); scanning = false } }) {
                 Text(stringResource(R.string.rescan))
             }
-            TextButton(onClick = openTrash) { Text(stringResource(R.string.trash)) }
-            TextButton(onClick = {
+            TextButton(onClick = openTrash, colors = onGradientButtonColors()) { Text(stringResource(R.string.trash)) }
+            TextButton(colors = onGradientButtonColors(), onClick = {
                 scope.launch {
                     library.rebuildPlaylistFiles()
                     Toast.makeText(context, R.string.rebuilt_playlists, Toast.LENGTH_SHORT).show()
@@ -320,20 +331,22 @@ fun SettingsScreen(library: Library, back: () -> Unit, openTrash: () -> Unit) {
 fun TrashScreen(library: Library, back: () -> Unit) {
     val trashed by library.trashed.collectAsStateWithLifecycle(emptyList())
     val scope = rememberCoroutineScope()
-    Scaffold(topBar = {
+    Scaffold(containerColor = Color.Transparent, topBar = {
         TopAppBar(
+            colors = barColors(),
             title = { Text(stringResource(R.string.trash)) },
-            navigationIcon = { TextButton(onClick = back) { Text(stringResource(R.string.back)) } },
+            navigationIcon = { IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) } },
         )
     }) { padding ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = padding.calculateTopPadding())) {
             if (trashed.isEmpty()) item { Text(stringResource(R.string.trash_empty), Modifier.padding(24.dp)) }
             items(trashed, key = { it.id }) { song ->
                 ListItem(
+                    colors = rowColors(),
                     headlineContent = { Text(song.title, maxLines = 1) },
                     supportingContent = { Text(song.trashedName ?: song.fileName, maxLines = 1) },
                     trailingContent = {
-                        TextButton(onClick = { scope.launch { runCatching { library.restore(song.id) } } }) { Text(stringResource(R.string.restore)) }
+                        TextButton(onClick = { scope.launch { runCatching { library.restore(song.id) } } }, colors = onGradientButtonColors()) { Text(stringResource(R.string.restore)) }
                     },
                 )
             }
