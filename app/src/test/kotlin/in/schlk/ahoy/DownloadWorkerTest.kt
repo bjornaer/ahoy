@@ -113,4 +113,14 @@ class DownloadWorkerTest {
         val outcome = processDownloadJob(library, job(), downloadFile = { _, _, _ -> error("removed jobs must not download") })
         assertEquals(DownloadOutcome.SUCCESS, outcome)
     }
+
+    @Test fun removedPlaylistEntryDoesNotFailAFinishedDownload() = runBlocking {
+        library.upsert(job().copy(entryId = "entry-that-was-removed"))
+        val outcome = processDownloadJob(library, job(), downloadFile = { _, file, _ ->
+            file.writeBytes("ID3 valid audio".toByteArray())
+            file
+        })
+        assertEquals(DownloadOutcome.SUCCESS, outcome)
+        assertEquals("done", library.downloadJob("job")!!.state)
+    }
 }

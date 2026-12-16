@@ -29,6 +29,7 @@ import `in`.schlk.ahoy.importer.streaming.YouTubeAudioAcquirer
 import `in`.schlk.ahoy.importer.streaming.YouTubePlaylistProvider
 import `in`.schlk.ahoy.library.DownloadJob
 import `in`.schlk.ahoy.library.Library
+import `in`.schlk.ahoy.library.LibraryException
 import `in`.schlk.ahoy.library.Provenance
 import `in`.schlk.ahoy.library.SongState
 import kotlinx.coroutines.CancellationException
@@ -71,7 +72,7 @@ internal suspend fun processDownloadJob(
         val existing = (job.songId?.let { library.songs(listOf(it)).firstOrNull() } ?: library.songByFileName(fileName))
             ?.takeIf { it.state == SongState.PRESENT }
         if (existing != null) {
-            if (entryId != null) library.assignSong(entryId, existing.id)
+            if (entryId != null) linkEntry(library, entryId, existing.id)
             library.upsert(job.copy(state = "done", songId = existing.id, error = null))
             return DownloadOutcome.SUCCESS
         }
@@ -100,7 +101,7 @@ internal suspend fun processDownloadJob(
         }
         val song = library.ingest(output, Provenance(job.source, job.pageUrl, job.licenceUrl, job.credit))
         library.upsert(job.copy(state = "running", songId = song.id))
-        if (entryId != null) library.assignSong(entryId, song.id)
+        if (entryId != null) linkEntry(library, entryId, song.id)
         library.upsert(job.copy(state = "done", songId = song.id, error = null))
         library.duplicates()
         if (context != null) enrichDownloadedSong(context, library, song.id, job.title, job.artist, job.isrc)
@@ -117,6 +118,15 @@ internal suspend fun processDownloadJob(
     } catch (e: Exception) {
         library.upsert(job.copy(state = "failed", error = e.message))
         return DownloadOutcome.FAILED
+    }
+}
+
+/** The song is in the library either way; an entry the user removed meanwhile just has nothing to link. */
+private suspend fun linkEntry(library: Library, entryId: String, songId: String) {
+    try {
+        library.assignSong(entryId, songId)
+    } catch (e: LibraryException) {
+        if (e.problem != LibraryException.Problem.NOT_FOUND) throw e
     }
 }
 
