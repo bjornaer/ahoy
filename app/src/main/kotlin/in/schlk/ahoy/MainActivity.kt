@@ -260,7 +260,9 @@ class MainActivity : ComponentActivity() {
         val future = MediaController.Builder(this, SessionToken(this, ComponentName(this, PlaybackService::class.java))).buildAsync()
         controllerFuture = future
         future.addListener({
-            controller = future.get().also { it.addListener(errorToast) }
+            // onStop may already have released this future (start and stop in quick succession); get() would throw.
+            if (controllerFuture !== future || future.isCancelled) return@addListener
+            controller = runCatching { future.get() }.getOrNull()?.also { it.addListener(errorToast) }
         }, mainExecutor)
     }
 
