@@ -54,6 +54,8 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.schlk.ahoy.library.EntryWithSong
@@ -353,12 +355,16 @@ fun PlaylistScreen(
                                 colors = rowColors(),
                                 modifier = Modifier.clickable(enabled = row.playable()) { playFrom(row) }.let { if (missing) it.alpha(0.5f) else it },
                                 leadingContent = {
-                                    IconButton(
-                                        onClick = {},
-                                        modifier = Modifier.draggableHandle(onDragStopped = {
-                                            scope.launch { library.reorder(playlistId, rows.map { it.entry.id }) }
-                                        }),
-                                    ) { Icon(Icons.Default.Menu, stringResource(R.string.reorder)) }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(
+                                            onClick = {},
+                                            modifier = Modifier.draggableHandle(onDragStopped = {
+                                                scope.launch { library.reorder(playlistId, rows.map { it.entry.id }) }
+                                            }),
+                                        ) { Icon(Icons.Default.Menu, stringResource(R.string.reorder)) }
+                                        // A missing entry has no file, so it gets the empty tile.
+                                        CoverImage(song?.let { coverFile(context, it.id) }, maxPx = 120, modifier = Modifier.size(40.dp).clip(RoundedCornerShape(6.dp)))
+                                    }
                                 },
                                 headlineContent = { Text(song?.title ?: row.entry.wantedTitle.orEmpty(), maxLines = 1) },
                                 supportingContent = {
