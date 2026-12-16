@@ -95,7 +95,9 @@ class Library(
             fail(LibraryException.Problem.FILE_OPERATION_FAILED)
         }
         val tags = try { readTags(source) } catch (_: Exception) { null }
-        if (tags == null && !hasAudioSignature(source)) {
+        // TagLib hands back an empty tag set, not null, for any file named .mp3, so a renamed .exe got through
+        // (found with the Wi-Fi page). Only a real duration counts as TagLib recognising audio.
+        if ((tags == null || tags.durationMs <= 0) && !hasAudioSignature(source)) {
             source.delete()
             fail(LibraryException.Problem.FILE_OPERATION_FAILED)
         }
@@ -556,8 +558,10 @@ private fun hasAudioSignature(file: File): Boolean {
         return false
     }
     fun ascii(at: Int, length: Int) = bytes.copyOfRange(at, at + length).toString(Charsets.US_ASCII)
+    // 11 set sync bits: an MP3 frame without an ID3 tag, or AAC in ADTS.
+    val frameSync = bytes[0] == 0xFF.toByte() && (bytes[1].toInt() and 0xE0) == 0xE0
     return ascii(0, 3) == "ID3" || ascii(0, 4) == "fLaC" || ascii(0, 4) == "OggS" ||
-        ascii(0, 4) == "RIFF" || ascii(4, 4) == "ftyp"
+        (ascii(0, 4) == "RIFF" && ascii(8, 4) == "WAVE") || ascii(4, 4) == "ftyp" || frameSync
 }
 
 private fun encodeProvenance(provenance: Provenance?): String? = provenance?.let {

@@ -215,6 +215,20 @@ class LibraryTest {
         assertTrue(songs().isEmpty())
     }
 
+    @Test fun ingestAcceptsAnMp3WithoutId3AndRejectsAFakeRiff() = runBlocking {
+        val bare = put("bare.mp3", dir = root.incoming).apply { writeBytes(byteArrayOf(0xFF.toByte(), 0xFB.toByte(), 0x90.toByte(), 0x64) + ByteArray(64)) }
+        assertEquals("bare.mp3", lib.ingest(bare, null).fileName)
+        // RIFF alone is any Windows container (AVI, ANI cursors); only RIFF....WAVE is audio.
+        val avi = put("movie.wav", dir = root.incoming).apply { writeBytes("RIFF\u0000\u0000\u0000\u0000AVI LIST".toByteArray()) }
+        try {
+            lib.ingest(avi, null)
+            fail()
+        } catch (e: LibraryException) {
+            assertEquals(LibraryException.Problem.FILE_OPERATION_FAILED, e.problem)
+        }
+        assertFalse(avi.exists())
+    }
+
     @Test fun ingestMovesValidAudioAndKeepsProvenance() = runBlocking {
         val incoming = put("song.mp3", dir = root.incoming).apply { writeBytes("ID3 valid audio".toByteArray()) }
         val song = lib.ingest(incoming, Provenance("archive", "https://archive.org/item/x", "https://creativecommons.org/licenses/by/4.0/", "An Artist"))
