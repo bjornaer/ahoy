@@ -74,6 +74,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Button
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.schlk.ahoy.importer.streaming.SecretStore
@@ -405,18 +407,36 @@ fun SettingsScreen(library: Library, themeId: String, onTheme: (String) -> Unit,
         )
     }) { padding ->
         Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.theme), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 12.dp))
+            SettingsSection(R.string.section_appearance, first = true)
+            Text(stringResource(R.string.theme), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 12.dp))
             ThemePicker(themeId, onTheme)
+
+            SettingsSection(R.string.section_library)
             OutlinedButton(colors = onGradientButtonColors(), enabled = !scanning, onClick = { scope.launch { scanning = true; library.refresh(); scanning = false } }) {
                 Text(stringResource(R.string.rescan))
             }
-            OutlinedButton(onClick = openTrash, colors = onGradientButtonColors()) { Text(stringResource(R.string.trash)) }
+            OutlinedButton(onClick = {
+                notificationGate {
+                    CoverWorker.enqueue(context, playlistId = null)
+                    Toast.makeText(context, R.string.covers_queued, Toast.LENGTH_SHORT).show()
+                }
+            }, colors = onGradientButtonColors()) { Text(stringResource(R.string.find_missing_covers)) }
             OutlinedButton(colors = onGradientButtonColors(), onClick = {
                 scope.launch {
                     library.rebuildPlaylistFiles()
                     Toast.makeText(context, R.string.rebuilt_playlists, Toast.LENGTH_SHORT).show()
                 }
             }) { Text(stringResource(R.string.rebuild_playlists)) }
+            OutlinedButton(onClick = openTrash, colors = onGradientButtonColors()) { Text(stringResource(R.string.trash)) }
+
+            SettingsSection(R.string.section_downloads)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = allowMobileData, onCheckedChange = {
+                    allowMobileData = it
+                    ImportSettings.setAllowMobileData(context, it)
+                })
+                Text(stringResource(R.string.allow_mobile_data))
+            }
             Text(
                 stringResource(R.string.youtube_engine_version, engineVersion ?: stringResource(R.string.checking)),
                 style = MaterialTheme.typography.bodyMedium,
@@ -431,41 +451,24 @@ fun SettingsScreen(library: Library, themeId: String, onTheme: (String) -> Unit,
                     updatingEngine = false
                 }
             }) { Text(stringResource(if (updatingEngine) R.string.updating else R.string.update_youtube_engine)) }
-            OutlinedButton(onClick = {
-                notificationGate {
-                    CoverWorker.enqueue(context, playlistId = null)
-                    Toast.makeText(context, R.string.covers_queued, Toast.LENGTH_SHORT).show()
-                }
-            }, colors = onGradientButtonColors()) { Text(stringResource(R.string.find_missing_covers)) }
-            OutlinedButton(onClick = { uriHandler.openUri("https://devportal.jamendo.com/") }, colors = onGradientButtonColors()) {
-                Text(stringResource(R.string.get_jamendo_client_id))
-            }
+
+            SettingsSection(R.string.section_keys)
+            Text(stringResource(R.string.optional_provider_hint), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 12.dp))
             SecretField(jamendoClientId, onChange = { jamendoClientId = it }, label = R.string.jamendo_client_id)
-            OutlinedButton(onClick = {
-                if (jamendoClientId.isBlank()) secrets.clear("client_id") else secrets.put("client_id", jamendoClientId.trim())
-                Toast.makeText(context, R.string.credentials_saved, Toast.LENGTH_SHORT).show()
-            }, colors = onGradientButtonColors()) { Text(stringResource(R.string.save)) }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = allowMobileData, onCheckedChange = {
-                    allowMobileData = it
-                    ImportSettings.setAllowMobileData(context, it)
-                })
-                Text(stringResource(R.string.allow_mobile_data))
-            }
-            Text(stringResource(R.string.optional_provider_hint), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(12.dp))
-            OutlinedButton(onClick = { uriHandler.openUri("https://www.theaudiodb.com/api.php") }, colors = onGradientButtonColors()) {
-                Text(stringResource(R.string.get_audiodb_key))
-            }
+            TextButton(onClick = { uriHandler.openUri("https://devportal.jamendo.com/") }) { Text(stringResource(R.string.get_jamendo_client_id)) }
             SecretField(audioDbKey, onChange = { audioDbKey = it }, label = R.string.audiodb_api_key)
-            OutlinedButton(onClick = { uriHandler.openUri("https://www.last.fm/api/account/create") }, colors = onGradientButtonColors()) {
-                Text(stringResource(R.string.get_lastfm_key))
-            }
+            TextButton(onClick = { uriHandler.openUri("https://www.theaudiodb.com/api.php") }) { Text(stringResource(R.string.get_audiodb_key)) }
             SecretField(lastFmKey, onChange = { lastFmKey = it }, label = R.string.lastfm_api_key)
-            OutlinedButton(onClick = {
-                if (audioDbKey.isBlank()) metadataSecrets.clear("audiodb_api_key") else metadataSecrets.put("audiodb_api_key", audioDbKey.trim())
-                if (lastFmKey.isBlank()) metadataSecrets.clear("lastfm_api_key") else metadataSecrets.put("lastfm_api_key", lastFmKey.trim())
+            TextButton(onClick = { uriHandler.openUri("https://www.last.fm/api/account/create") }) { Text(stringResource(R.string.get_lastfm_key)) }
+            Button(onClick = {
+                fun SecretStore.keep(key: String, value: String) = if (value.isBlank()) clear(key) else put(key, value.trim())
+                secrets.keep("client_id", jamendoClientId)
+                metadataSecrets.keep("audiodb_api_key", audioDbKey)
+                metadataSecrets.keep("lastfm_api_key", lastFmKey)
                 Toast.makeText(context, R.string.credentials_saved, Toast.LENGTH_SHORT).show()
-            }, colors = onGradientButtonColors()) { Text(stringResource(R.string.save)) }
+            }) { Text(stringResource(R.string.save_keys)) }
+
+            SettingsSection(R.string.section_about)
             OutlinedButton(onClick = openCredits, colors = onGradientButtonColors()) { Text(stringResource(R.string.credits)) }
             OutlinedButton(onClick = { showNotices = true }, colors = onGradientButtonColors()) {
                 Text(stringResource(R.string.show_streaming_notices))
@@ -479,6 +482,17 @@ fun SettingsScreen(library: Library, themeId: String, onTheme: (String) -> Unit,
             showNotices = false
         })
     }
+}
+
+@Composable
+private fun SettingsSection(title: Int, first: Boolean = false) {
+    if (!first) HorizontalDivider(Modifier.padding(top = 16.dp))
+    Text(
+        stringResource(title),
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 12.dp, top = if (first) 0.dp else 8.dp),
+    )
 }
 
 /** A key or client ID: hidden by default, with an eye button to check what was pasted. */

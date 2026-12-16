@@ -149,7 +149,7 @@
     <string name="credit">Credit</string>
     <string name="source_page">Source page</string>
     <string name="licence">Licence</string>
-    <string name="optional_provider_hint">Optional: configure Jamendo, TheAudioDB and Last.fm keys to expand free-music results and metadata/artwork. MusicBrainz works without a key.</string>
+    <string name="optional_provider_hint">Jamendo widens free-music results; TheAudioDB and Last.fm help find song details and covers. MusicBrainz needs no key.</string>
     <string name="get_audiodb_key">Get TheAudioDB API key</string>
     <string name="audiodb_api_key">TheAudioDB API key</string>
     <string name="get_lastfm_key">Get Last.fm API key</string>
@@ -236,4 +236,10 @@
     </plurals>
     <string name="removed_from_playlist">Removed %1$s</string>
     <string name="sort_by">Sort: %1$s</string>
+    <string name="section_appearance">Appearance</string>
+    <string name="section_library">Library</string>
+    <string name="section_downloads">Downloads</string>
+    <string name="section_keys">Optional keys</string>
+    <string name="section_about">About</string>
+    <string name="save_keys">Save keys</string>
 </resources>

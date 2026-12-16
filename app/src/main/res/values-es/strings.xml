@@ -147,7 +147,7 @@
     <string name="credit">Crédito</string>
     <string name="source_page">Página de origen</string>
     <string name="licence">Licencia</string>
-    <string name="optional_provider_hint">Opcional: configura claves de Jamendo, TheAudioDB y Last.fm para ampliar los resultados de música libre y los metadatos/portadas. MusicBrainz funciona sin clave.</string>
+    <string name="optional_provider_hint">Jamendo amplía los resultados de música libre; TheAudioDB y Last.fm ayudan a encontrar datos y portadas. MusicBrainz no necesita clave.</string>
     <string name="get_audiodb_key">Obtener clave de TheAudioDB</string>
     <string name="audiodb_api_key">Clave de API de TheAudioDB</string>
     <string name="get_lastfm_key">Obtener clave de Last.fm</string>
@@ -236,4 +236,10 @@
     </plurals>
     <string name="removed_from_playlist">Se quitó %1$s</string>
     <string name="sort_by">Ordenar: %1$s</string>
+    <string name="section_appearance">Apariencia</string>
+    <string name="section_library">Biblioteca</string>
+    <string name="section_downloads">Descargas</string>
+    <string name="section_keys">Claves opcionales</string>
+    <string name="section_about">Acerca de</string>
+    <string name="save_keys">Guardar claves</string>
 </resources>
