@@ -18,12 +18,17 @@ class CsvPlaylistProvider : ExportPlaylistProvider() {
             return null
         }
 
-        val title = column("title", "track name", "name") ?: throw IllegalArgumentException("CSV has no title column")
-        val artist = column("artist", "artist name(s)", "artists")
-        val album = column("album", "album name")
-        val duration = column("duration", "duration (ms)", "track duration (ms)")
-        val isrc = column("isrc")
-        val uri = column("track uri", "spotify uri", "uri")
+        val named = column("title", "track name", "name")
+        // Exportify translates its headers into the browser's language ("Track-Name", "Nombre de la canción") but keeps
+        // the column order, so a file whose first column holds Spotify track links is read by position.
+        val exportify = named == null && headers.size >= EXPORTIFY_COLUMNS &&
+            rows.drop(1).firstOrNull()?.firstOrNull()?.trim()?.startsWith("spotify:track:") == true
+        val title = named ?: if (exportify) 1 else throw IllegalArgumentException("CSV has no title column")
+        val artist = if (exportify) 3 else column("artist", "artist name(s)", "artists")
+        val album = if (exportify) 5 else column("album", "album name")
+        val duration = if (exportify) 12 else column("duration", "duration (ms)", "track duration (ms)")
+        val isrc = if (exportify) 16 else column("isrc")
+        val uri = if (exportify) 0 else column("track uri", "spotify uri", "uri")
 
         fun rowValue(row: List<String>, column: Int?) = column?.let { row.getOrNull(it)?.trim() }.orEmpty()
         val tracks = rows.drop(1).mapNotNull { row ->
@@ -42,6 +47,9 @@ class CsvPlaylistProvider : ExportPlaylistProvider() {
         return listOf(ParsedPlaylist(file.nameWithoutExtension, tracks))
     }
 }
+
+/** Track URI, Track Name, Artist URI(s), Artist Name(s), Album URI, Album Name, … Track Duration (ms) is 12, ISRC 16. */
+private const val EXPORTIFY_COLUMNS = 17
 
 private fun parseCsvDuration(raw: String): Long? {
     if (raw.isEmpty()) return null

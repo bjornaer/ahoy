@@ -45,6 +45,21 @@ class ExportProvidersTest {
         assertNull(tracks[1].isrc)
     }
 
+    @Test fun exportifyInAnotherLanguageIsReadByColumnPosition() = runBlocking {
+        // First rows of a real German Exportify export.
+        val csv = file("un_cortadito_por_favor.csv",
+            "\"Track-URI\",\"Track-Name\",\"Künstler-URI(s)\",\"Künstlername(n)\",\"Album-URI\",\"Album-Name\",\"Album-Künstler-URI(s)\",\"Album-Künstlername(n)\",\"Veröffentlichungsdatum des Albums\",\"Album-Bild-URL\",\"Disc-Nummer\",\"Track-Nummer\",\"Track-Dauer (ms)\",\"Track-Vorschau-URL\",\"Explizit\",\"Beliebtheit\",\"ISRC\",\"Hinzugefügt von\",\"Hinzugefügt am\"\n" +
+            "\"spotify:track:6Z28jkgBWmVnaQgGRo77po\",\"Rompí\",\"spotify:artist:2mOfSQosQk4GNspOTIPx7a\",\"Sofía Alvez\",\"spotify:album:6hwgsxyih8Ybve0RDkoQlZ\",\"Ventilar\",\"spotify:artist:2mOfSQosQk4GNspOTIPx7a\",\"Sofía Alvez\",\"2018-06-28\",\"https://i.scdn.co/image/x\",\"1\",\"4\",\"92124\",\"\",\"false\",\"40\",\"UYA111800004\",\"\",\"2024-01-01T00:00:00Z\"\n")
+        val (playlists, tracks) = read(CsvPlaylistProvider(), csv)
+        assertEquals(listOf("un_cortadito_por_favor"), playlists.map { it.name })
+        assertEquals("Rompí", tracks.single().title)
+        assertEquals(listOf("Sofía Alvez"), tracks.single().artists)
+        assertEquals("Ventilar", tracks.single().album)
+        assertEquals(92_124L, tracks.single().durationMs)
+        assertEquals("UYA111800004", tracks.single().isrc)
+        assertEquals("spotify:track:6Z28jkgBWmVnaQgGRo77po", tracks.single().remoteId)
+    }
+
     @Test fun m3uReadsExtinfFilenameFallbackAndAhoyMissingLines() = runBlocking {
         val m3u = file("mix.m3u8", """
             #EXTM3U
