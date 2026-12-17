@@ -131,14 +131,15 @@ fun MetadataPickerDialog(library: Library, song: Song, onDone: () -> Unit, onSav
                                     val target = artFile(context, song.id)
                                     // Covers are ~20-40 KB, so the old one is simply kept in memory for the undo.
                                     val oldCover = if (cover == null) null else withContext(Dispatchers.IO) { target.takeIf { it.isFile }?.readBytes() }
-                                    library.updateSongMetadata(song.id, title, artist, album)
+                                    // Cover before metadata: the metadata write is what tells the play queue to refresh.
                                     cover?.let { chosen -> withContext(Dispatchers.IO) { chosen.copyTo(target, overwrite = true) } }
+                                    library.updateSongMetadata(song.id, title, artist, album)
                                     val coverChanged = cover != null
                                     onSaved {
-                                        library.setSongMetadata(song.id, song.title, song.artist, song.album)
                                         if (coverChanged) withContext(Dispatchers.IO) {
                                             if (oldCover != null) target.writeBytes(oldCover) else target.delete()
                                         }
+                                        library.setSongMetadata(song.id, song.title, song.artist, song.album)
                                     }
                                 } catch (e: CancellationException) {
                                     throw e

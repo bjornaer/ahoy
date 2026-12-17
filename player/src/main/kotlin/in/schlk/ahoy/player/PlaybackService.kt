@@ -67,6 +67,25 @@ class PlaybackService : MediaSessionService() {
         })
         session = MediaSession.Builder(this, player).setCallback(Callback()).build()
         scope.launch { restore() }
+        // Queue items copy title, artist and cover link when queued; this keeps them in step with later edits
+        // (the details picker, a rename). Every write to the song table emits, and covers are written first.
+        scope.launch { library.songs.collect(::refreshQueue) }
+    }
+
+    private fun refreshQueue(songs: List<Song>) {
+        val player = session.player
+        val byId = songs.associateBy { it.id }
+        for (index in 0 until player.mediaItemCount) {
+            val queued = player.getMediaItemAt(index)
+            val song = byId[queued.mediaId] ?: continue // trashed songs keep their item; playback skips them
+            val fresh = toMediaItem(applicationContext, song)
+            val old = queued.mediaMetadata
+            val new = fresh.mediaMetadata
+            if (old.title != new.title || old.artist != new.artist || old.albumTitle != new.albumTitle || old.artworkUri != new.artworkUri) {
+                // Same URI, so the playing song carries on uninterrupted.
+                player.replaceMediaItem(index, fresh)
+            }
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
