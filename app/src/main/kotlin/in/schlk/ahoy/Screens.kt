@@ -47,6 +47,10 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -116,8 +120,10 @@ fun SongsScreen(
     openStreaming: (ImportService) -> Unit,
     openFreeMusic: () -> Unit,
     openDuplicates: () -> Unit,
+    openPlaylist: (String) -> Unit,
 ) {
     val songs by library.songs.collectAsStateWithLifecycle(emptyList())
+    val playlists by library.playlists.collectAsStateWithLifecycle(emptyList())
     var query by rememberSaveable { mutableStateOf("") }
     var sort by rememberSaveable { mutableStateOf(SortBy.TITLE) }
     var sortMenu by remember { mutableStateOf(false) }
@@ -135,6 +141,11 @@ fun SongsScreen(
     val snackbar = remember { SnackbarHostState() }
     val res = LocalResources.current
 
+    // One search box for both: playlists whose name matches are listed above the songs.
+    val shownPlaylists = remember(playlists, query) {
+        val q = query.trim()
+        if (q.isEmpty()) emptyList() else playlists.filter { it.playlist.name.contains(q, true) }
+    }
     val shown = remember(songs, query, sort) {
         val q = query.trim()
         songs.filter { q.isEmpty() || it.title.contains(q, true) || it.artist.contains(q, true) || it.album.contains(q, true) }
@@ -230,12 +241,10 @@ fun SongsScreen(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             )
+            // Things to look at, as one row of small chips rather than a stack of cards above the list.
             if (duplicateCount > 0) {
-                Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                    Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(pluralStringResource(R.plurals.n_duplicates, duplicateCount, duplicateCount), Modifier.weight(1f))
-                        TextButton(onClick = openDuplicates) { Text(stringResource(R.string.review)) }
-                    }
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AssistChip(onClick = openDuplicates, label = { Text(pluralStringResource(R.plurals.n_duplicates, duplicateCount, duplicateCount)) })
                 }
             }
             PullToRefreshBox(
@@ -246,6 +255,21 @@ fun SongsScreen(
                 // Bottom padding keeps the last row clear of the Import button.
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
                     if (songs.isEmpty()) item { Text(stringResource(R.string.empty_library), Modifier.padding(24.dp)) }
+                    if (shownPlaylists.isNotEmpty()) {
+                        item(key = "playlists-header") { SearchHeader(R.string.playlists) }
+                        items(shownPlaylists, key = { "playlist-" + it.playlist.id }) { summary ->
+                            ListItem(
+                                colors = rowColors(),
+                                modifier = Modifier.clickable { openPlaylist(summary.playlist.id) },
+                                leadingContent = {
+                                    PlaylistMosaic(library, summary.playlist.id, summary.count, Modifier.size(48.dp).clip(RoundedCornerShape(6.dp)), name = summary.playlist.name)
+                                },
+                                headlineContent = { Text(summary.playlist.name, maxLines = 1) },
+                                supportingContent = { Text(pluralStringResource(R.plurals.n_songs, summary.count, summary.count)) },
+                            )
+                        }
+                        if (shown.isNotEmpty()) item(key = "songs-header") { SearchHeader(R.string.songs) }
+                    }
                     itemsIndexed(shown, key = { _, song -> song.id }) { index, song ->
                         val isSelected = song.id in selected
                         fun toggle() { selected = if (isSelected) selected - song.id else selected + song.id }
@@ -293,6 +317,16 @@ fun SongsScreen(
     }
 }
 
+@Composable
+private fun SearchHeader(title: Int) {
+    Text(
+        stringResource(title),
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
+    )
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SongRow(
@@ -313,7 +347,12 @@ private fun SongRow(
         modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick).let { if (missing) it.alpha(0.5f) else it },
         leadingContent = {
             if (selecting) Checkbox(checked = isSelected, onCheckedChange = { onClick() })
-            else CoverImage(coverFile(LocalContext.current, song.id), maxPx = 144, modifier = Modifier.size(48.dp).clip(RoundedCornerShape(6.dp)))
+            // The cover opens the song's details (and from there Find details); the rest of the row plays.
+            else CoverImage(
+                coverFile(LocalContext.current, song.id), maxPx = 144,
+                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(6.dp)).clickable(onClickLabel = stringResource(R.string.details), onClick = onDetails),
+                label = song.artist.ifEmpty { song.title },
+            )
         },
         headlineContent = { Text(song.title, maxLines = 1) },
         supportingContent = {
@@ -401,6 +440,9 @@ fun SettingsScreen(library: Library, themeId: String, onTheme: (String) -> Unit,
     }
     var updatingEngine by remember { mutableStateOf(false) }
     var checkingUpdate by remember { mutableStateOf(false) }
+    // Keys and About are set once and rarely visited, so they start folded and keep the page short.
+    var keysOpen by rememberSaveable { mutableStateOf(false) }
+    var aboutOpen by rememberSaveable { mutableStateOf(false) }
     Scaffold(containerColor = Color.Transparent, topBar = {
         TopAppBar(
             colors = barColors(),
@@ -479,7 +521,8 @@ fun SettingsScreen(library: Library, themeId: String, onTheme: (String) -> Unit,
                 }
             }) { Text(stringResource(if (updatingEngine) R.string.updating else R.string.update_youtube_engine)) }
 
-            SettingsSection(R.string.section_keys)
+            SettingsSection(R.string.section_keys, expanded = keysOpen, onToggle = { keysOpen = !keysOpen })
+            if (keysOpen) {
             Text(stringResource(R.string.optional_provider_hint), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 12.dp))
             SecretField(jamendoClientId, onChange = { jamendoClientId = it }, label = R.string.jamendo_client_id)
             TextButton(onClick = { uriHandler.openUri("https://devportal.jamendo.com/") }) { Text(stringResource(R.string.get_jamendo_client_id)) }
@@ -494,13 +537,16 @@ fun SettingsScreen(library: Library, themeId: String, onTheme: (String) -> Unit,
                 metadataSecrets.keep("lastfm_api_key", lastFmKey)
                 Toast.makeText(context, R.string.credentials_saved, Toast.LENGTH_SHORT).show()
             }) { Text(stringResource(R.string.save_keys)) }
-
-            SettingsSection(R.string.section_about)
-            OutlinedButton(onClick = openCredits, colors = onGradientButtonColors()) { Text(stringResource(R.string.credits)) }
-            OutlinedButton(onClick = { showNotices = true }, colors = onGradientButtonColors()) {
-                Text(stringResource(R.string.show_streaming_notices))
             }
-            Text(stringResource(R.string.uninstall_warning), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(12.dp))
+
+            SettingsSection(R.string.section_about, expanded = aboutOpen, onToggle = { aboutOpen = !aboutOpen })
+            if (aboutOpen) {
+                OutlinedButton(onClick = openCredits, colors = onGradientButtonColors()) { Text(stringResource(R.string.credits)) }
+                OutlinedButton(onClick = { showNotices = true }, colors = onGradientButtonColors()) {
+                    Text(stringResource(R.string.show_streaming_notices))
+                }
+                Text(stringResource(R.string.uninstall_warning), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(12.dp))
+            }
         }
     }
     if (showNotices) {
@@ -511,15 +557,18 @@ fun SettingsScreen(library: Library, themeId: String, onTheme: (String) -> Unit,
     }
 }
 
+/** A section title; with [onToggle] it folds, showing an arrow for [expanded]. */
 @Composable
-private fun SettingsSection(title: Int, first: Boolean = false) {
+private fun SettingsSection(title: Int, first: Boolean = false, expanded: Boolean = true, onToggle: (() -> Unit)? = null) {
     if (!first) HorizontalDivider(Modifier.padding(top = 16.dp))
-    Text(
-        stringResource(title),
-        style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 12.dp, top = if (first) 0.dp else 8.dp),
-    )
+    Row(
+        Modifier.fillMaxWidth().let { if (onToggle != null) it.clickable(onClick = onToggle) else it }
+            .padding(start = 12.dp, top = if (first) 0.dp else 8.dp, bottom = if (onToggle != null) 8.dp else 0.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(stringResource(title), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+        if (onToggle != null) Icon(if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, null, tint = MaterialTheme.colorScheme.primary)
+    }
 }
 
 /** A key or client ID: hidden by default, with an eye button to check what was pasted. */

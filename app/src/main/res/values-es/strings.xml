@@ -85,7 +85,6 @@
     <string name="play">Reproducir</string>
     <string name="import_ellipsis">Importar…</string>
     <string name="from_computer">Desde el ordenador</string>
-    <string name="review">Revisar</string>
     <plurals name="n_duplicates">
         <item quantity="one">%d posible duplicado</item>
         <item quantity="many">%d posibles duplicados</item>
@@ -263,4 +262,11 @@
     <string name="update_none">Ahoy está actualizado.</string>
     <string name="update_dev_build">Versión de desarrollo: se actualiza por cable.</string>
     <string name="update_check_failed">No se pudo conectar con GitHub. Inténtalo más tarde.</string>
+    <string name="searching_youtube_hint">Consultando YouTube… suele tardar hasta 30 segundos.</string>
+    <string name="searching_details_hint">Consultando MusicBrainz y las demás fuentes… puede tardar 20 segundos.</string>
+    <plurals name="n_missing_songs">
+        <item quantity="one">%d canción falta</item>
+        <item quantity="many">%d canciones faltan</item>
+        <item quantity="other">%d canciones faltan</item>
+    </plurals>
 </resources>

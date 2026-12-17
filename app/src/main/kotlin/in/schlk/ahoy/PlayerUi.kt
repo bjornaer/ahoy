@@ -89,7 +89,7 @@ fun rememberPlayerSnapshot(player: Player): PlayerSnapshot {
 @Composable
 private fun Artwork(meta: MediaMetadata, modifier: Modifier) {
     // The service passes a file:// URI (see PlaybackService.toMediaItem), not the bytes.
-    CoverImage(meta.artworkUri?.path?.let(::File), maxPx = 720, modifier = modifier.clip(RoundedCornerShape(12.dp)))
+    CoverImage(meta.artworkUri?.path?.let(::File), maxPx = 720, modifier = modifier.clip(RoundedCornerShape(12.dp)), label = (meta.artist ?: meta.title)?.toString())
 }
 
 /** Play/pause on an accent disc; the icon takes the surface colour (onPrimary). */

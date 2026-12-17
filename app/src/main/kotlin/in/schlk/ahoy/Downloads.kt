@@ -409,7 +409,10 @@ private fun PickYouTubeMatch(job: DownloadJob, onDismiss: () -> Unit, onPick: (R
                 )
                 when {
                     error != null -> Text(error!!, color = MaterialTheme.colorScheme.error)
-                    results == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                    results == null -> Column {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                        Text(stringResource(R.string.searching_youtube_hint), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 8.dp))
+                    }
                     results!!.isEmpty() -> Text(stringResource(R.string.no_results))
                     else -> results!!.forEach { video ->
                         ListItem(

@@ -35,6 +35,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Card
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -173,7 +175,7 @@ fun PlaylistsScreen(library: Library, open: (String) -> Unit) {
                 ListItem(
                     colors = rowColors(),
                     leadingContent = {
-                        PlaylistMosaic(library, summary.playlist.id, summary.count, Modifier.size(56.dp).clip(RoundedCornerShape(6.dp)))
+                        PlaylistMosaic(library, summary.playlist.id, summary.count, Modifier.size(56.dp).clip(RoundedCornerShape(6.dp)), name = summary.playlist.name)
                     },
                     headlineContent = { Text(summary.playlist.name, maxLines = 1) },
                     supportingContent = { Text(pluralStringResource(R.plurals.n_songs, summary.count, summary.count)) },
@@ -298,6 +300,15 @@ fun PlaylistScreen(
         }
     }
 
+    fun downloadAllMissing() = withNotification {
+        scope.launch {
+            downloadable.forEach { row -> row.downloadSource()?.let { downloadEntry(row, it) } }
+            DownloadWorker.enqueue(context)
+            val message = if (downloadable.size == 1) resources.getString(R.string.download_queued) else resources.getString(R.string.album_download_queued, downloadable.size)
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        }
+    }
+
     fun playFrom(row: EntryWithSong?) {
         val playable = rows.filter { it.playable() }
         if (playable.isEmpty()) return
@@ -316,17 +327,7 @@ fun PlaylistScreen(
                     DropdownMenu(expanded = playlistMenu, onDismissRequest = { playlistMenu = false }) {
                         if (downloadable.isNotEmpty()) DropdownMenuItem(
                             text = { Text(pluralStringResource(R.plurals.download_n_missing, downloadable.size, downloadable.size)) },
-                            onClick = {
-                                playlistMenu = false
-                                withNotification {
-                                    scope.launch {
-                                        downloadable.forEach { row -> row.downloadSource()?.let { downloadEntry(row, it) } }
-                                        DownloadWorker.enqueue(context)
-                                        val message = if (downloadable.size == 1) resources.getString(R.string.download_queued) else resources.getString(R.string.album_download_queued, downloadable.size)
-                                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-                                    }
-                                }
-                            },
+                            onClick = { playlistMenu = false; downloadAllMissing() },
                         )
                         DropdownMenuItem(text = { Text(stringResource(R.string.find_missing_covers)) }, onClick = {
                             playlistMenu = false
@@ -342,6 +343,15 @@ fun PlaylistScreen(
     }) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize(), state = listState) {
             if (rows.isEmpty()) item { Text(stringResource(R.string.empty_playlist), Modifier.padding(24.dp)) }
+            // Missing songs that Ahoy knows where to fetch from: said up front, not only in the ⋮ menu.
+            if (downloadable.isNotEmpty()) item(key = "missing") {
+                Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(pluralStringResource(R.plurals.n_missing_songs, downloadable.size, downloadable.size), Modifier.weight(1f))
+                        TextButton(onClick = { downloadAllMissing() }) { Text(stringResource(R.string.download)) }
+                    }
+                }
+            }
             items(rows, key = { it.entry.id }) { row ->
                 ReorderableItem(reorder, key = row.entry.id) { dragging ->
                     val song = row.song
@@ -363,7 +373,7 @@ fun PlaylistScreen(
                                             }),
                                         ) { Icon(Icons.Default.Menu, stringResource(R.string.reorder)) }
                                         // A missing entry has no file, so it gets the empty tile.
-                                        CoverImage(song?.let { coverFile(context, it.id) }, maxPx = 120, modifier = Modifier.size(40.dp).clip(RoundedCornerShape(6.dp)))
+                                        CoverImage(song?.let { coverFile(context, it.id) }, maxPx = 120, modifier = Modifier.size(40.dp).clip(RoundedCornerShape(6.dp)), label = (song?.artist ?: row.entry.wantedArtist).orEmpty().ifEmpty { song?.title ?: row.entry.wantedTitle })
                                     }
                                 },
                                 headlineContent = { Text(song?.title ?: row.entry.wantedTitle.orEmpty(), maxLines = 1) },

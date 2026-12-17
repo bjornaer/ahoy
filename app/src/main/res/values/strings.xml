@@ -87,7 +87,6 @@
     <string name="play">Play</string>
     <string name="import_ellipsis">Import…</string>
     <string name="from_computer">From computer</string>
-    <string name="review">Review</string>
     <plurals name="n_duplicates">
         <item quantity="one">%d possible duplicate</item>
         <item quantity="many">%d possible duplicates</item>
@@ -264,4 +263,10 @@
     <string name="update_none">Ahoy is up to date.</string>
     <string name="update_dev_build">Development build: updates come by cable.</string>
     <string name="update_check_failed">Couldn\'t reach GitHub. Try again later.</string>
+    <string name="searching_youtube_hint">Asking YouTube… this usually takes up to 30 seconds.</string>
+    <string name="searching_details_hint">Asking MusicBrainz and the other sources… this can take 20 seconds.</string>
+    <plurals name="n_missing_songs">
+        <item quantity="one">%d song missing</item>
+        <item quantity="other">%d songs missing</item>
+    </plurals>
 </resources>

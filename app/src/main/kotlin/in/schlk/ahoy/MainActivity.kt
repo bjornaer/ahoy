@@ -198,6 +198,7 @@ class MainActivity : ComponentActivity() {
                                             openStreaming = { importService = it; screen = Screen.STREAM_IMPORT },
                                             openFreeMusic = { freeEntryId = null; freeQuery = ""; screen = Screen.FREE_MUSIC },
                                             openDuplicates = { screen = Screen.DUPLICATES },
+                                            openPlaylist = { playlistId = it; screen = Screen.PLAYLIST },
                                         )
                                     }
                                 }

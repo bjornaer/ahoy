@@ -83,7 +83,6 @@
     <string name="play">Abspielen</string>
     <string name="import_ellipsis">Importieren…</string>
     <string name="from_computer">Vom Computer</string>
-    <string name="review">Prüfen</string>
     <plurals name="n_duplicates">
         <item quantity="one">%d mögliches Duplikat</item>
         <item quantity="other">%d mögliche Duplikate</item>
@@ -257,4 +256,10 @@
     <string name="update_none">Ahoy ist auf dem neuesten Stand.</string>
     <string name="update_dev_build">Entwicklungsversion: Updates kommen per Kabel.</string>
     <string name="update_check_failed">GitHub ist nicht erreichbar. Versuch es später.</string>
+    <string name="searching_youtube_hint">YouTube wird gefragt… das dauert meist bis zu 30 Sekunden.</string>
+    <string name="searching_details_hint">MusicBrainz und die anderen Quellen werden gefragt… das kann 20 Sekunden dauern.</string>
+    <plurals name="n_missing_songs">
+        <item quantity="one">%d Song fehlt</item>
+        <item quantity="other">%d Songs fehlen</item>
+    </plurals>
 </resources>

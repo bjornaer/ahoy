@@ -85,7 +85,6 @@
     <string name="play">Tocar</string>
     <string name="import_ellipsis">Importar…</string>
     <string name="from_computer">Do computador</string>
-    <string name="review">Revisar</string>
     <plurals name="n_duplicates">
         <item quantity="one">%d possível duplicada</item>
         <item quantity="many">%d possíveis duplicadas</item>
@@ -263,4 +262,11 @@
     <string name="update_none">O Ahoy está atualizado.</string>
     <string name="update_dev_build">Versão de desenvolvimento: atualiza por cabo.</string>
     <string name="update_check_failed">Não foi possível acessar o GitHub. Tente mais tarde.</string>
+    <string name="searching_youtube_hint">Consultando o YouTube… costuma levar até 30 segundos.</string>
+    <string name="searching_details_hint">Consultando o MusicBrainz e as outras fontes… pode levar 20 segundos.</string>
+    <plurals name="n_missing_songs">
+        <item quantity="one">%d música faltando</item>
+        <item quantity="many">%d músicas faltando</item>
+        <item quantity="other">%d músicas faltando</item>
+    </plurals>
 </resources>

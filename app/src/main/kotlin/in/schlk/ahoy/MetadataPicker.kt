@@ -163,7 +163,12 @@ fun MetadataPickerDialog(library: Library, song: Song, onDone: () -> Unit, onSav
                             }
                         }
                     }
-                    if (searching) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                    if (searching) item {
+                        Column {
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                            Text(stringResource(R.string.searching_details_hint), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 8.dp))
+                        }
+                    }
                     val found = candidates.orEmpty()
                     if (candidates != null && !searching && found.none { it.title.isNotBlank() } && covers.isEmpty()) {
                         item { Text(stringResource(R.string.no_details_found), Modifier.padding(16.dp)) }
