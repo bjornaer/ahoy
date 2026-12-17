@@ -239,4 +239,7 @@
     <string name="update_available">Ahoy %1$s ist verfügbar</string>
     <string name="update_app">Aktualisieren</string>
     <string name="update_failed">Aktualisierung fehlgeschlagen: %1$s</string>
+    <string name="pick_youtube_match">YouTube-Video auswählen</string>
+    <string name="pick_youtube_wanted">Gesucht: %1$s · %2$s · %3$s. Ändere die Suche, um sie zu lockern.</string>
+    <string name="no_results">Keine Ergebnisse. Versuch es mit weniger Wörtern.</string>
 </resources>

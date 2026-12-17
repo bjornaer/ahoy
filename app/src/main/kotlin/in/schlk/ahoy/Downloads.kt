@@ -17,6 +17,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.foundation.clickable
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -36,6 +38,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import android.widget.Toast
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.LaunchedEffect
+import `in`.schlk.ahoy.importer.streaming.RemoteTrack
+import `in`.schlk.ahoy.importer.streaming.YouTubePlaylistProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -226,6 +234,13 @@ fun DownloadsScreen(library: Library) {
     val scope = rememberCoroutineScope()
     val jobs by library.downloads.collectAsStateWithLifecycle(emptyList())
     var updatingEngine by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf<DownloadJob?>(null) }
+    picking?.let { job ->
+        PickYouTubeMatch(job, onDismiss = { picking = null }, onPick = { video ->
+            picking = null
+            scope.launch { useYouTubeVideo(context, library, job, video) }
+        })
+    }
     val refused = jobs.filter { it.refusedByYouTube() }
     // Running first so progress sits at the top; newest finished first.
     val sections = listOf(
@@ -285,6 +300,7 @@ fun DownloadsScreen(library: Library) {
                         job,
                         retry = { scope.launch { retryDownloads(context, library, listOf(job)) } },
                         remove = { scope.launch { library.deleteDownload(job.id) } },
+                        pick = { picking = job },
                     )
                 }
             }
@@ -293,8 +309,11 @@ fun DownloadsScreen(library: Library) {
 }
 
 @Composable
-private fun DownloadRow(job: DownloadJob, retry: () -> Unit, remove: () -> Unit) {
+private fun DownloadRow(job: DownloadJob, retry: () -> Unit, remove: () -> Unit, pick: () -> Unit) {
+    // A Spotify song YouTube had no confident match for: the user picks the video instead.
+    val pickable = job.state == "failed" && job.source == DownloadWorker.SOURCE_SPOTIFY
     ListItem(
+        modifier = if (pickable) Modifier.clickable(onClick = pick) else Modifier,
         colors = rowColors(),
         headlineContent = { Text(job.title, maxLines = 1) },
         supportingContent = {
@@ -318,6 +337,7 @@ private fun DownloadRow(job: DownloadJob, retry: () -> Unit, remove: () -> Unit)
             when (job.state) {
                 "done" -> Icon(Icons.Default.Check, stringResource(R.string.downloaded))
                 "failed" -> Row {
+                    if (pickable) IconButton(onClick = pick) { Icon(Icons.Default.Search, stringResource(R.string.pick_youtube_match)) }
                     IconButton(onClick = retry) { Icon(Icons.Default.Refresh, stringResource(R.string.retry)) }
                     IconButton(onClick = remove) { Icon(Icons.Default.Close, stringResource(R.string.remove)) }
                 }
@@ -333,4 +353,79 @@ private fun sourceLabel(source: String) = when (source) {
     "internet_archive" -> "Internet Archive"
     "jamendo" -> "Jamendo"
     else -> source
+}
+
+/** Search results nearest the wanted length first (unknown lengths last); YouTube's own order breaks ties. */
+internal fun <T> closestFirst(results: List<T>, wantedMs: Long?, durationMs: (T) -> Long?): List<T> =
+    if (wantedMs == null) results else results.sortedBy { r -> durationMs(r)?.let { kotlin.math.abs(it - wantedMs) } ?: Long.MAX_VALUE }
+
+/**
+ * Lets the user choose the YouTube video for a Spotify song the automatic match gave up on. The query is
+ * editable, which is the "looser" search: drop the artist, a subtitle or "remastered" and search again.
+ */
+@Composable
+private fun PickYouTubeMatch(job: DownloadJob, onDismiss: () -> Unit, onPick: (RemoteTrack) -> Unit) {
+    val context = LocalContext.current
+    val provider = remember { YouTubePlaylistProvider(context) }
+    var query by remember { mutableStateOf("${job.artist} ${job.title}".trim()) }
+    var searched by remember { mutableStateOf(query) }
+    var results by remember { mutableStateOf<List<RemoteTrack>?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(searched) {
+        results = null
+        error = null
+        try {
+            results = closestFirst(provider.search(searched, 8), job.durationMs) { it.durationMs }.take(3)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = e.message ?: e.javaClass.simpleName
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.pick_youtube_match)) },
+        text = {
+            Column {
+                Text(
+                    stringResource(R.string.pick_youtube_wanted, job.title, job.artist, job.durationMs?.let(::formatDuration) ?: "?"),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    trailingIcon = { IconButton(onClick = { searched = query.trim() }) { Icon(Icons.Default.Search, stringResource(R.string.search)) } },
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                )
+                when {
+                    error != null -> Text(error!!, color = MaterialTheme.colorScheme.error)
+                    results == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                    results!!.isEmpty() -> Text(stringResource(R.string.no_results))
+                    else -> results!!.forEach { video ->
+                        ListItem(
+                            modifier = Modifier.clickable { onPick(video) },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            headlineContent = { Text(video.title, maxLines = 2) },
+                            supportingContent = {
+                                Text(listOfNotNull(video.artists.firstOrNull(), video.durationMs?.let(::formatDuration)).joinToString(" · "), maxLines = 1)
+                            },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+/** Turns the failed Spotify job into a YouTube job for [video], keeping its title, artist and playlist entry. */
+private suspend fun useYouTubeVideo(context: Context, library: Library, job: DownloadJob, video: RemoteTrack) {
+    val page = video.pageUrl ?: "https://www.youtube.com/watch?v=${video.remoteId}"
+    library.upsert(job.copy(
+        source = DownloadWorker.SOURCE_YOUTUBE, url = page, pageUrl = page, remoteId = video.remoteId,
+        state = "queued", error = null, bytesDone = 0, bytesTotal = null,
+    ))
+    DownloadWorker.enqueue(context)
 }

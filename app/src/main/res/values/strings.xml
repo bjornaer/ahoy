@@ -246,4 +246,7 @@
     <string name="update_available">Ahoy %1$s is available</string>
     <string name="update_app">Update</string>
     <string name="update_failed">Update failed: %1$s</string>
+    <string name="pick_youtube_match">Pick the YouTube video</string>
+    <string name="pick_youtube_wanted">Wanted: %1$s · %2$s · %3$s. Edit the search to loosen it.</string>
+    <string name="no_results">No results. Try fewer words.</string>
 </resources>

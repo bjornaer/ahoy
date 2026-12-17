@@ -245,4 +245,7 @@
     <string name="update_available">Ahoy %1$s está disponível</string>
     <string name="update_app">Atualizar</string>
     <string name="update_failed">Falha na atualização: %1$s</string>
+    <string name="pick_youtube_match">Escolha o vídeo do YouTube</string>
+    <string name="pick_youtube_wanted">Procurado: %1$s · %2$s · %3$s. Edite a busca para ampliá-la.</string>
+    <string name="no_results">Nenhum resultado. Tente menos palavras.</string>
 </resources>
