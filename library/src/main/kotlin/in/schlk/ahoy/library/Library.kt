@@ -567,7 +567,7 @@ class Library(
             instance ?: create(context.applicationContext).also { instance = it }
         }
 
-        private fun create(app: Context) = Library(
+        private fun create(app: Context) = adoptHandoff(app).let { Library(
             db = Room.databaseBuilder(app, AhoyDb::class.java, "ahoy.db")
                 .addMigrations(AhoyDb.MIGRATION_1_2, AhoyDb.MIGRATION_2_3, AhoyDb.MIGRATION_3_4, AhoyDb.MIGRATION_4_5)
                 .build(),
@@ -575,7 +575,26 @@ class Library(
             readTags = ::readTags,
             writeTitle = ::writeTitle,
             onFilesChanged = { files -> MediaScannerConnection.scanFile(app, files.map { it.path }.toTypedArray(), null, null) },
-        )
+        ) }
+
+        /**
+         * Moving from another Ahoy install (e.g. the debug build) to this one without root: adb copies the songs,
+         * plus that app's database and covers into <media>/.handoff/, and the next start adopts them before Room
+         * opens, then deletes the folder. Only apps with all-files access can write here, and they could replace
+         * the songs themselves anyway. Covers live in the app's files/art (see CoverImage.coverFile).
+         */
+        private fun adoptHandoff(app: Context) {
+            val handoff = File(app.externalMediaDirs.firstOrNull() ?: return, ".handoff")
+            val db = File(handoff, "ahoy.db")
+            if (!db.isFile) return
+            val target = app.getDatabasePath("ahoy.db")
+            target.parentFile?.mkdirs()
+            for (suffix in listOf("", "-wal", "-shm", "-journal")) File(target.path + suffix).delete()
+            db.copyTo(target)
+            File(handoff, "ahoy.db-wal").takeIf { it.isFile }?.copyTo(File(target.path + "-wal"))
+            File(handoff, "art").takeIf { it.isDirectory }?.copyRecursively(File(app.filesDir, "art"), overwrite = true)
+            handoff.deleteRecursively()
+        }
     }
 }
 
