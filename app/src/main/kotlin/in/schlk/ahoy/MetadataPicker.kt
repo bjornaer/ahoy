@@ -77,7 +77,15 @@ private const val COVER_CHOICES = 4
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MetadataPickerDialog(library: Library, song: Song, onDone: () -> Unit, onSaved: (undo: suspend () -> Unit) -> Unit) {
+fun MetadataPickerDialog(
+    library: Library,
+    song: Song,
+    onDone: () -> Unit,
+    onSaved: (undo: suspend () -> Unit) -> Unit,
+    // Set when walking through several songs: "3 of 12" in the title, and a Skip that moves on without saving.
+    progress: Pair<Int, Int>? = null,
+    onSkip: (() -> Unit)? = null,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val saveFailed = stringResource(R.string.error_FILE_OPERATION_FAILED)
@@ -121,9 +129,12 @@ fun MetadataPickerDialog(library: Library, song: Song, onDone: () -> Unit, onSav
             Scaffold(topBar = {
                 TopAppBar(
                     colors = barColors(),
-                    title = { Text(stringResource(R.string.find_details)) },
+                    title = {
+                        Text(progress?.let { (n, of) -> stringResource(R.string.find_details_progress, n, of) } ?: stringResource(R.string.find_details))
+                    },
                     navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.Default.Close, stringResource(R.string.cancel)) } },
                     actions = {
+                        if (onSkip != null) TextButton(enabled = !saving, onClick = onSkip) { Text(stringResource(R.string.skip)) }
                         TextButton(enabled = changed && !saving, onClick = {
                             scope.launch {
                                 saving = true

@@ -262,4 +262,10 @@
         <item quantity="one">%d Song fehlt</item>
         <item quantity="other">%d Songs fehlen</item>
     </plurals>
+    <string name="skip">Überspringen</string>
+    <string name="find_details_progress">Details suchen · %1$d von %2$d</string>
+    <plurals name="n_without_artist">
+        <item quantity="one">%d Song ohne Interpret</item>
+        <item quantity="other">%d Songs ohne Interpret</item>
+    </plurals>
 </resources>

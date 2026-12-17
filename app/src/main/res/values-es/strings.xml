@@ -269,4 +269,11 @@
         <item quantity="many">%d canciones faltan</item>
         <item quantity="other">%d canciones faltan</item>
     </plurals>
+    <string name="skip">Omitir</string>
+    <string name="find_details_progress">Buscar detalles · %1$d de %2$d</string>
+    <plurals name="n_without_artist">
+        <item quantity="one">%d canción sin artista</item>
+        <item quantity="many">%d canciones sin artista</item>
+        <item quantity="other">%d canciones sin artista</item>
+    </plurals>
 </resources>

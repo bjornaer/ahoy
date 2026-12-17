@@ -269,4 +269,10 @@
         <item quantity="one">%d song missing</item>
         <item quantity="other">%d songs missing</item>
     </plurals>
+    <string name="skip">Skip</string>
+    <string name="find_details_progress">Find details · %1$d of %2$d</string>
+    <plurals name="n_without_artist">
+        <item quantity="one">%d song without artist</item>
+        <item quantity="other">%d songs without artist</item>
+    </plurals>
 </resources>

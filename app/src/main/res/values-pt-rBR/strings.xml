@@ -269,4 +269,11 @@
         <item quantity="many">%d músicas faltando</item>
         <item quantity="other">%d músicas faltando</item>
     </plurals>
+    <string name="skip">Pular</string>
+    <string name="find_details_progress">Buscar detalhes · %1$d de %2$d</string>
+    <plurals name="n_without_artist">
+        <item quantity="one">%d música sem artista</item>
+        <item quantity="many">%d músicas sem artista</item>
+        <item quantity="other">%d músicas sem artista</item>
+    </plurals>
 </resources>

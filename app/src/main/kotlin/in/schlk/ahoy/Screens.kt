@@ -47,6 +47,8 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.foundation.horizontalScroll
@@ -134,6 +136,10 @@ fun SongsScreen(
     var renaming by remember { mutableStateOf<Song?>(null) }
     var details by remember { mutableStateOf<Song?>(null) }
     var pickingDetails by remember { mutableStateOf<Song?>(null) }
+    // Songs being walked through Find details one after another, and how far along.
+    var fixing by remember { mutableStateOf<List<String>>(emptyList()) }
+    var fixingAt by remember { mutableIntStateOf(0) }
+    val withoutArtist = remember(songs) { songs.filter { it.artist.isBlank() && it.state == SongState.PRESENT }.map { it.id } }
     var adding by remember { mutableStateOf<List<String>?>(null) }
     var confirmDelete by remember { mutableStateOf<Pair<List<String>, List<String>>?>(null) }
     var selected by rememberSaveable { mutableStateOf(listOf<String>()) }
@@ -242,9 +248,13 @@ fun SongsScreen(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             )
             // Things to look at, as one row of small chips rather than a stack of cards above the list.
-            if (duplicateCount > 0) {
+            if (duplicateCount > 0 || withoutArtist.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AssistChip(onClick = openDuplicates, label = { Text(pluralStringResource(R.plurals.n_duplicates, duplicateCount, duplicateCount)) })
+                    if (withoutArtist.isNotEmpty()) AssistChip(
+                        onClick = { fixing = withoutArtist; fixingAt = 0 },
+                        label = { Text(pluralStringResource(R.plurals.n_without_artist, withoutArtist.size, withoutArtist.size)) },
+                    )
+                    if (duplicateCount > 0) AssistChip(onClick = openDuplicates, label = { Text(pluralStringResource(R.plurals.n_duplicates, duplicateCount, duplicateCount)) })
                 }
             }
             PullToRefreshBox(
@@ -300,6 +310,28 @@ fun SongsScreen(
                 if (result == SnackbarResult.ActionPerformed) undo()
             }
         })
+    }
+    // Looked up live so a song deleted meanwhile is skipped; key() gives each song a fresh picker.
+    val fixIndex = (fixingAt until fixing.size).firstOrNull { i -> songs.any { it.id == fixing[i] } }
+    fixIndex?.let { i -> songs.first { it.id == fixing[i] } }.let { song ->
+        song?.let {
+            fun next() { fixingAt = fixIndex!! + 1; if (fixingAt >= fixing.size) fixing = emptyList() }
+            key(it.id) {
+                MetadataPickerDialog(
+                    library, it,
+                    progress = fixIndex!! + 1 to fixing.size,
+                    onSkip = ::next,
+                    onDone = { fixing = emptyList() },
+                    onSaved = { undo ->
+                        next()
+                        scope.launch {
+                            val result = snackbar.showSnackbar(res.getString(R.string.details_saved), res.getString(R.string.undo), duration = SnackbarDuration.Short)
+                            if (result == SnackbarResult.ActionPerformed) undo()
+                        }
+                    },
+                )
+            }
+        }
     }
     adding?.let { ids ->
         AddToPlaylistDialog(library, ids, onDone = { name ->

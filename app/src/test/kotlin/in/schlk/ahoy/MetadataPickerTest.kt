@@ -30,6 +30,19 @@ class MetadataPickerTest {
     }
 
     @Test
+    fun searchTitleCleansFileNames() {
+        mapOf(
+            "2021-01-03_6_Lully,_Lullay" to "Lully, Lullay",
+            "2021-01-03_2_The_First_Nowell" to "The First Nowell",
+            "06 - Vienna" to "Vienna",
+            "06. Vienna" to "Vienna",
+            "99 Luftballons" to "99 Luftballons",
+            "1979" to "1979",
+            "2019-05-12 Sermon - Set Apart" to "Sermon - Set Apart",
+        ).forEach { (raw, expected) -> assertEquals(raw, expected, searchTitle(raw)) }
+    }
+
+    @Test
     fun officialStudioAlbumBeatsCompilationsAndLiveSets() {
         // Real MusicBrainz answer (trimmed) for Belinda Carlisle's "Heaven Is a Place on Earth": the studio
         // album is the sixth recording, behind a compilation, a bootleg DJ mix and two live albums.

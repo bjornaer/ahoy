@@ -31,8 +31,15 @@ private val BRACKETED_VERSION = Regex("""\s*[(\[][^)\]]*\b($VERSION_HINT|officia
  * The title to search providers with: streaming services append the edition ("Blackbird - Remastered 2009",
  * "Landslide (Live)"), and MusicBrainz finds no recording under that name. Only for searching; the stored title keeps it.
  */
-internal fun searchTitle(title: String): String =
-    title.replace(TRAILING_VERSION, "").replace(BRACKETED_VERSION, "").trim().ifEmpty { title.trim() }
+internal fun searchTitle(title: String): String {
+    // File-name titles: "2021-01-03_6_Lully,_Lullay" and "06 - Vienna" search as "Lully, Lullay" and "Vienna".
+    // A bare leading number stays ("99 Luftballons"); it only goes after a date or before ". " / " - ".
+    val words = title.replace('_', ' ').replace(DATE_AND_TRACK, "").replace(TRACK_NUMBER, "")
+    return words.replace(TRAILING_VERSION, "").replace(BRACKETED_VERSION, "").trim().ifEmpty { title.trim() }
+}
+
+private val DATE_AND_TRACK = Regex("""^\s*\d{4}-\d{2}-\d{2}\s+(\d{1,3}\s+)?""")
+private val TRACK_NUMBER = Regex("""^\s*\d{1,3}\s*[.-]\s+""")
 
 /** One provider's answer for a song. Enrichment takes each provider's first; the picker shows several. */
 internal data class MetadataCandidate(
