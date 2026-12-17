@@ -118,6 +118,7 @@ internal suspend fun processDownloadJob(
             }
         }
         val song = library.ingest(output, Provenance(job.source, job.pageUrl, job.licenceUrl, job.credit))
+        job.remoteId?.takeIf { it.isNotEmpty() }?.let { library.setSongRemoteId(song.id, it) }
         library.upsert(job.copy(state = "running", songId = song.id))
         if (entryId != null) linkEntry(library, entryId, song.id)
         library.upsert(job.copy(state = "done", songId = song.id, error = null))

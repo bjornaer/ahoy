@@ -95,4 +95,24 @@ class MigrationTest {
         }
         context.deleteDatabase(name)
     }
+
+    @Test fun songsTakeTheRemoteIdOfTheDownloadThatMadeThemAtVersionSix() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val name = "migration-song-remote-test"
+        context.deleteDatabase(name)
+        helper.createDatabase(name, 5).apply {
+            execSQL("INSERT INTO song (id, file_name, size, mtime, sha256, title, artist, album, duration_ms, format, added_at, state) VALUES ('s', 'a.m4a', 1, 1, 'h', 'T', 'A', '', 1, 'm4a', 1, 'present')")
+            execSQL("INSERT INTO song (id, file_name, size, mtime, sha256, title, artist, album, duration_ms, format, added_at, state) VALUES ('local', 'b.mp3', 1, 1, 'h2', 'T', 'A', '', 1, 'mp3', 1, 'present')")
+            execSQL("INSERT INTO download_job (id, source, url, allowed_hosts, format, title, artist, state, bytes_done, created_at, song_id, remote_id) VALUES ('j', 'spotify', '', '', 'm4a', 'T', 'A', 'done', 0, 1, 's', 'spotify:track:x')")
+            close()
+        }
+        helper.runMigrationsAndValidate(name, 6, true, AhoyDb.MIGRATION_5_6).apply {
+            query("SELECT id, remote_id FROM song ORDER BY id").use {
+                it.moveToFirst(); assertEquals("local", it.getString(0)); assertNull(it.getString(1))
+                it.moveToNext(); assertEquals("spotify:track:x", it.getString(1))
+            }
+            close()
+        }
+        context.deleteDatabase(name)
+    }
 }

@@ -26,7 +26,7 @@ object SongState {
 }
 
 // file_name NOCASE: shared storage is case-insensitive, so "A.mp3" and "a.mp3" are one file.
-@Entity(tableName = "song", indices = [Index(value = ["file_name"], unique = true), Index("sha256")])
+@Entity(tableName = "song", indices = [Index(value = ["file_name"], unique = true), Index("sha256"), Index("remote_id")])
 data class Song(
     @PrimaryKey val id: String,
     @ColumnInfo(name = "file_name", collate = ColumnInfo.NOCASE) val fileName: String,
@@ -48,6 +48,8 @@ data class Song(
     // Not in the spec's column list; needed for 30-day trash and restoring the old name.
     @ColumnInfo(name = "trashed_at") val trashedAt: Long? = null,
     @ColumnInfo(name = "trashed_name") val trashedName: String? = null,
+    /** The Spotify/YouTube track this was downloaded for ("spotify:track:…", a video ID), so another playlist reuses it. */
+    @ColumnInfo(name = "remote_id") val remoteId: String? = null,
 )
 
 @Entity(tableName = "playlist", indices = [Index(value = ["name"], unique = true)])
@@ -225,9 +227,11 @@ interface LibraryDao {
     @Query("SELECT * FROM download_job WHERE id = :id")
     suspend fun downloadJob(id: String): DownloadJob?
 
-    @Query("""SELECT s.* FROM download_job j JOIN song s ON s.id = j.song_id
-        WHERE j.remote_id = :remoteId AND j.state = 'done' AND s.state = 'present' LIMIT 1""")
+    @Query("SELECT * FROM song WHERE remote_id = :remoteId AND state = 'present' LIMIT 1")
     suspend fun downloadedSong(remoteId: String): Song?
+
+    @Query("UPDATE song SET remote_id = :remoteId WHERE id = :songId")
+    suspend fun setSongRemoteId(songId: String, remoteId: String)
 
     @Query("SELECT COUNT(*) FROM download_job WHERE state IN ('queued', 'running')")
     fun activeDownloadCount(): Flow<Int>
@@ -306,7 +310,7 @@ interface LibraryDao {
 
 @Database(
     entities = [Song::class, Playlist::class, PlaylistEntry::class, DuplicateDecision::class, ImportJob::class, Journal::class, DownloadJob::class],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class AhoyDb : RoomDatabase() {
@@ -346,6 +350,16 @@ abstract class AhoyDb : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE download_job ADD COLUMN remote_id TEXT")
                 db.execSQL("ALTER TABLE download_job ADD COLUMN isrc TEXT")
+            }
+        }
+
+        /** Songs remember the track they were downloaded for, so clearing download history keeps the link. */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE song ADD COLUMN remote_id TEXT")
+                db.execSQL("""UPDATE song SET remote_id = (SELECT j.remote_id FROM download_job j
+                    WHERE j.song_id = song.id AND j.state = 'done' AND j.remote_id IS NOT NULL ORDER BY j.created_at LIMIT 1)""")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_song_remote_id` ON `song` (`remote_id`)")
             }
         }
     }

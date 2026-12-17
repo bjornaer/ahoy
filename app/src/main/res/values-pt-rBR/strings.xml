@@ -248,4 +248,12 @@
     <string name="pick_youtube_match">Escolha o vídeo do YouTube</string>
     <string name="pick_youtube_wanted">Procurado: %1$s · %2$s · %3$s. Edite a busca para ampliá-la.</string>
     <string name="no_results">Nenhum resultado. Tente menos palavras.</string>
+    <string name="section_storage">Armazenamento</string>
+    <string name="storage_used">O Ahoy usa %1$s · %2$s livres de %3$s</string>
+    <string name="storage_breakdown">Músicas %1$s · lixeira %2$s · app e dados %3$s</string>
+    <string name="deep_clean">Limpeza profunda…</string>
+    <string name="cleaning">Limpando…</string>
+    <string name="deep_clean_explained">Libera cerca de %1$s: esvazia a lixeira de vez e apaga downloads parciais, o histórico de downloads, caches e capas de músicas removidas. Suas músicas, playlists e chaves ficam.</string>
+    <string name="deep_clean_confirm">Limpar</string>
+    <string name="deep_clean_done">%1$s liberados</string>
 </resources>

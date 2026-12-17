@@ -248,4 +248,12 @@
     <string name="pick_youtube_match">Elige el video de YouTube</string>
     <string name="pick_youtube_wanted">Buscado: %1$s · %2$s · %3$s. Edita la búsqueda para ampliarla.</string>
     <string name="no_results">Sin resultados. Prueba con menos palabras.</string>
+    <string name="section_storage">Almacenamiento</string>
+    <string name="storage_used">Ahoy usa %1$s · %2$s libres de %3$s</string>
+    <string name="storage_breakdown">Canciones %1$s · papelera %2$s · app y datos %3$s</string>
+    <string name="deep_clean">Limpieza profunda…</string>
+    <string name="cleaning">Limpiando…</string>
+    <string name="deep_clean_explained">Libera unos %1$s: vacía la papelera para siempre y borra descargas parciales, el historial de descargas, cachés y portadas de canciones eliminadas. Tus canciones, listas y claves se quedan.</string>
+    <string name="deep_clean_confirm">Limpiar</string>
+    <string name="deep_clean_done">Liberado: %1$s</string>
 </resources>

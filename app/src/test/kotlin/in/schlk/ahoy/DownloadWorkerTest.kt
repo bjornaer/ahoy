@@ -17,6 +17,7 @@ import `in`.schlk.ahoy.library.DownloadJob
 import `in`.schlk.ahoy.library.Library
 import `in`.schlk.ahoy.library.LibraryRoot
 import `in`.schlk.ahoy.library.WantedTrack
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -127,11 +128,12 @@ class DownloadWorkerTest {
             }
         }
         assertEquals(DownloadOutcome.SUCCESS, processDownloadJob(library, first, acquirer = saving))
+        library.clearFinishedDownloads() // the song itself remembers the track
         val second = first.copy(id = "second", createdAt = 1)
         library.upsert(second)
         assertEquals(DownloadOutcome.SUCCESS, processDownloadJob(library, second, acquirer = saving))
         assertEquals(1, downloads)
-        assertEquals(library.downloadJob("job")!!.songId, library.downloadJob("second")!!.songId)
+        assertEquals(library.songs.first().single().id, library.downloadJob("second")!!.songId)
     }
 
     @Test fun removedJobIsSkipped() = runBlocking {

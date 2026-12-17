@@ -249,4 +249,12 @@
     <string name="pick_youtube_match">Pick the YouTube video</string>
     <string name="pick_youtube_wanted">Wanted: %1$s · %2$s · %3$s. Edit the search to loosen it.</string>
     <string name="no_results">No results. Try fewer words.</string>
+    <string name="section_storage">Storage</string>
+    <string name="storage_used">Ahoy uses %1$s · %2$s free of %3$s</string>
+    <string name="storage_breakdown">Songs %1$s · trash %2$s · app and data %3$s</string>
+    <string name="deep_clean">Deep clean…</string>
+    <string name="cleaning">Cleaning…</string>
+    <string name="deep_clean_explained">Frees about %1$s: empties the trash for good, deletes partial downloads, download history, caches and covers of removed songs. Your songs, playlists and keys stay.</string>
+    <string name="deep_clean_confirm">Clean</string>
+    <string name="deep_clean_done">Freed %1$s</string>
 </resources>

@@ -437,6 +437,9 @@ fun SettingsScreen(library: Library, themeId: String, onTheme: (String) -> Unit,
             }) { Text(stringResource(R.string.rebuild_playlists)) }
             OutlinedButton(onClick = openTrash, colors = onGradientButtonColors()) { Text(stringResource(R.string.trash)) }
 
+            SettingsSection(R.string.section_storage)
+            StorageSection(library)
+
             SettingsSection(R.string.section_downloads)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = allowMobileData, onCheckedChange = {

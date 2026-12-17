@@ -65,6 +65,8 @@ class Library(
 
     /** The present song an earlier finished download of this Spotify/YouTube track produced, if any. */
     suspend fun downloadedSong(remoteId: String) = dao.downloadedSong(remoteId)
+
+    suspend fun setSongRemoteId(songId: String, remoteId: String) = dao.setSongRemoteId(songId, remoteId)
     suspend fun upsert(job: DownloadJob) = dao.upsert(job)
     suspend fun pendingDownloads() = dao.pendingDownloads()
     suspend fun requeueRunningDownloads() = dao.requeueRunningDownloads()
@@ -216,8 +218,9 @@ class Library(
         syncPlaylistFiles()
     }
 
-    suspend fun purgeExpiredTrash() = locked {
-        for (song in dao.trashedBefore(now() - TRASH_KEEP_MS)) {
+    /** Deletes trashed songs for good once they're older than [keepMs]; 0 empties the trash. */
+    suspend fun purgeExpiredTrash(keepMs: Long = TRASH_KEEP_MS) = locked {
+        for (song in dao.trashedBefore(now() - keepMs + 1)) {
             journalled(Journal(newId(), JournalKind.PURGE, song.id, song.fileName, null, now())) {
                 val f = File(root.trash, song.fileName)
                 !f.exists() || f.delete()
@@ -572,7 +575,7 @@ class Library(
 
         private fun create(app: Context) = adoptHandoff(app).let { Library(
             db = Room.databaseBuilder(app, AhoyDb::class.java, "ahoy.db")
-                .addMigrations(AhoyDb.MIGRATION_1_2, AhoyDb.MIGRATION_2_3, AhoyDb.MIGRATION_3_4, AhoyDb.MIGRATION_4_5)
+                .addMigrations(AhoyDb.MIGRATION_1_2, AhoyDb.MIGRATION_2_3, AhoyDb.MIGRATION_3_4, AhoyDb.MIGRATION_4_5, AhoyDb.MIGRATION_5_6)
                 .build(),
             root = MediaDirsRoot(app),
             readTags = ::readTags,

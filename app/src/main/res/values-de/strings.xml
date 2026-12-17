@@ -242,4 +242,12 @@
     <string name="pick_youtube_match">YouTube-Video auswählen</string>
     <string name="pick_youtube_wanted">Gesucht: %1$s · %2$s · %3$s. Ändere die Suche, um sie zu lockern.</string>
     <string name="no_results">Keine Ergebnisse. Versuch es mit weniger Wörtern.</string>
+    <string name="section_storage">Speicher</string>
+    <string name="storage_used">Ahoy belegt %1$s · %2$s frei von %3$s</string>
+    <string name="storage_breakdown">Songs %1$s · Papierkorb %2$s · App und Daten %3$s</string>
+    <string name="deep_clean">Gründlich aufräumen…</string>
+    <string name="cleaning">Wird aufgeräumt…</string>
+    <string name="deep_clean_explained">Gibt etwa %1$s frei: leert den Papierkorb endgültig und löscht halbe Downloads, den Download-Verlauf, Caches und Cover entfernter Songs. Deine Songs, Playlists und Schlüssel bleiben.</string>
+    <string name="deep_clean_confirm">Aufräumen</string>
+    <string name="deep_clean_done">%1$s freigegeben</string>
 </resources>
