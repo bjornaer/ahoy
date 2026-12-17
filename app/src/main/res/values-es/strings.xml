@@ -241,4 +241,8 @@
     <string name="language">Idioma</string>
     <string name="language_system">Idioma del teléfono</string>
     <string name="jamendo_key_hint">Jamendo: añade un ID de cliente en Ajustes para ver más música libre.</string>
+    <string name="app_version">Versión %1$s</string>
+    <string name="update_available">Ahoy %1$s está disponible</string>
+    <string name="update_app">Actualizar</string>
+    <string name="update_failed">Falló la actualización: %1$s</string>
 </resources>

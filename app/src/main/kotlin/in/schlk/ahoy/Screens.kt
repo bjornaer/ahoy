@@ -222,6 +222,7 @@ fun SongsScreen(
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
+            UpdateBanner(Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
@@ -408,7 +409,13 @@ fun SettingsScreen(library: Library, themeId: String, onTheme: (String) -> Unit,
         )
     }) { padding ->
         Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SettingsSection(R.string.section_appearance, first = true)
+            Text(
+                stringResource(R.string.app_version, AppUpdate.installedVersion(context)),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(horizontal = 12.dp),
+            )
+            UpdateBanner()
+            SettingsSection(R.string.section_appearance)
             Text(stringResource(R.string.theme), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 12.dp))
             ThemePicker(themeId, onTheme)
 

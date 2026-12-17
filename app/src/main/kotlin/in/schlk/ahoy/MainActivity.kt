@@ -98,6 +98,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             var themeId by rememberSaveable { mutableStateOf(savedTheme) }
             AhoyThemed(themeId) {
+                LaunchedEffect(Unit) { AppUpdate.check(this@MainActivity) }
                 val shared = sharedAudio
                 LaunchedEffect(shared) {
                     if (shared.isNotEmpty()) {

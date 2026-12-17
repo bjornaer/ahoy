@@ -9,13 +9,13 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import `in`.schlk.ahoy.downloader.Checksum
+import `in`.schlk.ahoy.downloader.GITHUB_HOSTS
 import `in`.schlk.ahoy.downloader.DownloadRequest
 import `in`.schlk.ahoy.downloader.download
+import `in`.schlk.ahoy.downloader.latestGitHubRelease
 import java.io.File
 import java.io.IOException
-import java.net.HttpURLConnection
 import java.net.URI
-import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 
 internal data class ResolvedYouTubeAudio(val url: String, val headers: Map<String, String>)
@@ -23,7 +23,6 @@ internal data class ResolvedYouTubeAudio(val url: String, val headers: Map<Strin
 /** Result of [YouTubeEngine.update]: [updated] is false when [installed] was already the latest release. */
 data class EngineUpdate(val previous: String, val installed: String, val updated: Boolean)
 
-private val GITHUB_HOSTS = setOf("github.com", ".githubusercontent.com")
 private const val RELEASES = "https://github.com/yt-dlp/yt-dlp/releases"
 
 object YouTubeEngine {
@@ -58,7 +57,7 @@ object YouTubeEngine {
      */
     suspend fun update(context: Context): EngineUpdate = withContext(Dispatchers.IO) {
         val previous = version(context)
-        val latest = latestRelease()
+        val latest = latestGitHubRelease(RELEASES)
         if (latest == previous) return@withContext EngineUpdate(previous, latest, updated = false)
         val target = ytDlpFile(context)
         val sums = File(target.parentFile, "SHA2-256SUMS.part").apply { delete() }
@@ -80,23 +79,6 @@ object YouTubeEngine {
         EngineUpdate(previous, version(context), updated = true)
     }
 
-    /** GitHub answers /releases/latest with a redirect to /releases/tag/<version>. */
-    private fun latestRelease(): String {
-        val conn = (URL("$RELEASES/latest").openConnection() as HttpURLConnection).apply {
-            instanceFollowRedirects = false
-            connectTimeout = 15_000
-            readTimeout = 15_000
-        }
-        try {
-            val location = conn.getHeaderField("Location")
-            if (conn.responseCode !in 301..308 || location == null) throw IOException("GitHub did not say which yt-dlp release is latest (HTTP ${conn.responseCode})")
-            val tag = URL(URL("$RELEASES/latest"), location)
-            if (tag.host != "github.com") throw IOException("Unexpected release host ${tag.host}")
-            return tag.path.substringAfter("/releases/tag/", "").ifEmpty { throw IOException("Unexpected release link $location") }
-        } finally {
-            conn.disconnect()
-        }
-    }
 
     internal fun read(context: Context, url: String, playlist: Boolean): JSONObject {
         init(context)

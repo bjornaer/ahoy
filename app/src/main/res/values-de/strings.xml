@@ -235,4 +235,8 @@
     <string name="language">Sprache</string>
     <string name="language_system">Sprache des Handys</string>
     <string name="jamendo_key_hint">Jamendo: Füge in den Einstellungen eine Client-ID hinzu, um mehr freie Musik zu finden.</string>
+    <string name="app_version">Version %1$s</string>
+    <string name="update_available">Ahoy %1$s ist verfügbar</string>
+    <string name="update_app">Aktualisieren</string>
+    <string name="update_failed">Aktualisierung fehlgeschlagen: %1$s</string>
 </resources>

@@ -242,4 +242,8 @@
     <string name="language">Language</string>
     <string name="language_system">Phone\'s language</string>
     <string name="jamendo_key_hint">Jamendo: add a client ID in Settings for more free-music results.</string>
+    <string name="app_version">Version %1$s</string>
+    <string name="update_available">Ahoy %1$s is available</string>
+    <string name="update_app">Update</string>
+    <string name="update_failed">Update failed: %1$s</string>
 </resources>
