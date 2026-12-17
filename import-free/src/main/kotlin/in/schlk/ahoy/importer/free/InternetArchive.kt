@@ -60,7 +60,8 @@ class InternetArchiveSource(
                 format = format,
                 sizeBytes = file.text("size")?.toLongOrNull(),
                 sha1 = file.text("sha1"),
-                title = File(name).nameWithoutExtension,
+                // Archive files often carry their own title; the file name ("2019-05-12-sermon") is the last resort.
+                title = file.text("title") ?: File(name).nameWithoutExtension,
                 durationMs = parseArchiveLength(file.text("length")),
                 trackNumber = Regex("""^(\d{1,3})[-_. ]""").find(File(name).name)?.groupValues?.get(1)?.toIntOrNull(),
             )

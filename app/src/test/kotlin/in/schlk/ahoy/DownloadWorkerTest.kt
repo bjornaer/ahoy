@@ -171,6 +171,18 @@ class DownloadWorkerTest {
         assertEquals(null, findFreeAlternative(listOf(exact), wanted.copy(durationMs = null)))
     }
 
+    @Test fun freeFallbackMatchesAOneRecordingArchiveItemByItsTitle() = runBlocking {
+        // As archive.org serves 20190512Stonechurchsermon: the song is the item title, the file only has a name.
+        val sermon = "Practicing Resurrection"
+        val item = freeTrack("20190512Stonechurchsermon", sermon, 895_000).let { track ->
+            track.copy(artist = "Rev. Sammie Evans", files = track.files.map { it.copy(title = "2019-05-12-stonechurchsermon") })
+        }
+        val wanted = job().copy(title = sermon, artist = "Rev. Sammie Evans", durationMs = 894_000)
+        assertEquals("20190512Stonechurchsermon", findFreeAlternative(listOf(FakeSource(SourceId.INTERNET_ARCHIVE, listOf(item))), wanted)?.first?.remoteId)
+        // The item title doesn't let a different length through.
+        assertEquals(null, findFreeAlternative(listOf(FakeSource(SourceId.INTERNET_ARCHIVE, listOf(item))), wanted.copy(durationMs = 700_000)))
+    }
+
     @Test fun unavailableStreamingJobFinishesThroughTheFreeFallback() = runBlocking {
         val streaming = job().copy(source = DownloadWorker.SOURCE_SPOTIFY, url = "", allowedHosts = "", format = "m4a", title = "Vienna", artist = "Billy Joel", durationMs = 214_000)
         library.upsert(streaming)

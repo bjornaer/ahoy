@@ -139,13 +139,18 @@ internal suspend fun findFreeAlternative(sources: List<FreeMusicSource>, job: Do
         for (track in results.filter { it.downloadable }.take(FALLBACK_RESULTS_PER_SOURCE)) {
             val files = track.files.ifEmpty { runCatching { source.files(track) }.getOrDefault(emptyList()) }
             for (file in files) {
-                val candidate = Song(
-                    id = file.url, fileName = "", size = 0, mtime = 0, sha256 = file.url,
-                    title = file.title ?: track.title, artist = track.artist, album = track.album.orEmpty(),
-                    durationMs = file.durationMs ?: track.durationMs ?: continue,
-                    format = file.format.extension, addedAt = 0,
-                )
-                if (matchTrack(wanted, listOf(candidate)).status == Match.Status.MATCHED) return track to file
+                val durationMs = file.durationMs ?: track.durationMs ?: continue
+                // A one-recording Archive item names the song in the item title, its files only by file name;
+                // an album item names songs per file. Either can be the match; length and artist still must agree.
+                val titles = listOfNotNull(file.title, track.title).distinct()
+                val candidates = titles.map { title ->
+                    Song(
+                        id = file.url, fileName = "", size = 0, mtime = 0, sha256 = file.url,
+                        title = title, artist = track.artist, album = track.album.orEmpty(),
+                        durationMs = durationMs, format = file.format.extension, addedAt = 0,
+                    )
+                }
+                if (candidates.any { matchTrack(wanted, listOf(it)).status == Match.Status.MATCHED }) return track to file
             }
         }
     }
