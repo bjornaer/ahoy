@@ -62,6 +62,9 @@ class Library(
 
     suspend fun entriesNow(playlistId: String) = dao.entries(playlistId)
     suspend fun downloadJob(id: String) = dao.downloadJob(id)
+
+    /** The present song an earlier finished download of this Spotify/YouTube track produced, if any. */
+    suspend fun downloadedSong(remoteId: String) = dao.downloadedSong(remoteId)
     suspend fun upsert(job: DownloadJob) = dao.upsert(job)
     suspend fun pendingDownloads() = dao.pendingDownloads()
     suspend fun requeueRunningDownloads() = dao.requeueRunningDownloads()

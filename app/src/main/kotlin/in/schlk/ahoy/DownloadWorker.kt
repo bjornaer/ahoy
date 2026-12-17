@@ -79,9 +79,11 @@ internal suspend fun processDownloadJob(
     val entryId = job.entryId
     val fileName = "${job.id}.${job.format}"
     try {
-        // Already ingested on an earlier run that died before marking the job done.
+        // Already ingested on an earlier run that died before marking the job done, or the same Spotify/YouTube
+        // track already downloaded for another playlist: link that song instead of fetching a second copy.
         val existing = (job.songId?.let { library.songs(listOf(it)).firstOrNull() } ?: library.songByFileName(fileName))
             ?.takeIf { it.state == SongState.PRESENT }
+            ?: job.remoteId?.takeIf { it.isNotEmpty() }?.let { library.downloadedSong(it) }
         if (existing != null) {
             if (entryId != null) linkEntry(library, entryId, existing.id)
             library.upsert(job.copy(state = "done", songId = existing.id, error = null))

@@ -105,13 +105,33 @@ class DownloadWorkerTest {
         assertEquals("abc123", asked?.remoteId)
         assertEquals("done", library.downloadJob("job")!!.state)
 
-        library.upsert(streaming.copy(id = "gone"))
+        val other = streaming.copy(id = "gone", remoteId = "other") // a different video: nothing to reuse
+        library.upsert(other)
         val unavailable = object : AudioAcquirer {
             override val id = ProviderId.YOUTUBE
             override suspend fun acquire(track: RemoteTrack, incomingDir: File) = Acquired.Unavailable("No match")
         }
-        assertEquals(DownloadOutcome.FAILED, processDownloadJob(library, streaming.copy(id = "gone"), acquirer = unavailable))
+        assertEquals(DownloadOutcome.FAILED, processDownloadJob(library, other, acquirer = unavailable))
         assertEquals("No match", library.downloadJob("gone")!!.error)
+    }
+
+    @Test fun theSameTrackForASecondPlaylistLinksTheSongInsteadOfDownloadingAgain() = runBlocking {
+        val first = job().copy(source = DownloadWorker.SOURCE_SPOTIFY, url = "", allowedHosts = "", format = "m4a", remoteId = "spotify:track:same")
+        library.upsert(first)
+        var downloads = 0
+        val saving = object : AudioAcquirer {
+            override val id = ProviderId.SPOTIFY
+            override suspend fun acquire(track: RemoteTrack, incomingDir: File): Acquired {
+                downloads++
+                return Acquired.Saved(File(incomingDir, "Artist - Title.m4a").apply { writeBytes("ID3 valid audio".toByteArray()) })
+            }
+        }
+        assertEquals(DownloadOutcome.SUCCESS, processDownloadJob(library, first, acquirer = saving))
+        val second = first.copy(id = "second", createdAt = 1)
+        library.upsert(second)
+        assertEquals(DownloadOutcome.SUCCESS, processDownloadJob(library, second, acquirer = saving))
+        assertEquals(1, downloads)
+        assertEquals(library.downloadJob("job")!!.songId, library.downloadJob("second")!!.songId)
     }
 
     @Test fun removedJobIsSkipped() = runBlocking {

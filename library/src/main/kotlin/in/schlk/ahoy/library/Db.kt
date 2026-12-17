@@ -225,6 +225,10 @@ interface LibraryDao {
     @Query("SELECT * FROM download_job WHERE id = :id")
     suspend fun downloadJob(id: String): DownloadJob?
 
+    @Query("""SELECT s.* FROM download_job j JOIN song s ON s.id = j.song_id
+        WHERE j.remote_id = :remoteId AND j.state = 'done' AND s.state = 'present' LIMIT 1""")
+    suspend fun downloadedSong(remoteId: String): Song?
+
     @Query("SELECT COUNT(*) FROM download_job WHERE state IN ('queued', 'running')")
     fun activeDownloadCount(): Flow<Int>
 
