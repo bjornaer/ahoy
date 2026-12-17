@@ -23,7 +23,8 @@ internal data class ResolvedYouTubeAudio(val url: String, val headers: Map<Strin
 /** Result of [YouTubeEngine.update]: [updated] is false when [installed] was already the latest release. */
 data class EngineUpdate(val previous: String, val installed: String, val updated: Boolean)
 
-private const val RELEASES = "https://github.com/yt-dlp/yt-dlp/releases"
+// Our mirror of yt-dlp/yt-dlp (unchanged files, synced weekly by its sync.yml), so Ahoy pulls from one owner we control.
+private const val RELEASES = "https://github.com/bjornaer/yt-dlp/releases"
 
 object YouTubeEngine {
     @Volatile private var initialized = false
