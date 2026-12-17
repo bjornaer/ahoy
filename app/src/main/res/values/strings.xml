@@ -260,4 +260,8 @@
     <string name="error_no_youtube_match">No close YouTube match. Tap to pick the video.</string>
     <string name="error_youtube_bot_check">YouTube wants to check this isn\'t a bot. Try again later or on another network.</string>
     <string name="error_youtube_unavailable">YouTube has no audio for this video.</string>
+    <string name="check_for_updates">Check for updates</string>
+    <string name="update_none">Ahoy is up to date.</string>
+    <string name="update_dev_build">Development build: updates come by cable.</string>
+    <string name="update_check_failed">Couldn\'t reach GitHub. Try again later.</string>
 </resources>

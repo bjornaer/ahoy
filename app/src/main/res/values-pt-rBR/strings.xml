@@ -259,4 +259,8 @@
     <string name="error_no_youtube_match">Nenhuma correspondência próxima no YouTube. Toque para escolher o vídeo.</string>
     <string name="error_youtube_bot_check">O YouTube quer verificar que você não é um robô. Tente mais tarde ou em outra rede.</string>
     <string name="error_youtube_unavailable">O YouTube não tem áudio para este vídeo.</string>
+    <string name="check_for_updates">Procurar atualizações</string>
+    <string name="update_none">O Ahoy está atualizado.</string>
+    <string name="update_dev_build">Versão de desenvolvimento: atualiza por cabo.</string>
+    <string name="update_check_failed">Não foi possível acessar o GitHub. Tente mais tarde.</string>
 </resources>

@@ -52,14 +52,20 @@ internal object AppUpdate {
     fun installedVersion(context: Context): String =
         context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "?"
 
-    /** Once per app start; offline or a GitHub hiccup just means no banner this time. */
-    suspend fun check(context: Context) {
-        if (checked) return
+    enum class Checked { NEWER, UP_TO_DATE, DEV_BUILD, FAILED }
+
+    /**
+     * Once per app start, where offline or a GitHub hiccup just means no banner this time;
+     * [force] (Settings' "Check for updates") asks again and says how it went.
+     */
+    suspend fun check(context: Context, force: Boolean = false): Checked {
+        if (checked && !force) return if (available != null) Checked.NEWER else Checked.UP_TO_DATE
         checked = true
         // Local "dev" builds have no number (and another package id), so there is nothing to update them to.
-        val current = versionCode(installedVersion(context)) ?: return
-        val latest = withContext(Dispatchers.IO) { runCatching { latestGitHubRelease(RELEASES) }.getOrNull() } ?: return
-        if ((versionCode(latest) ?: 0) > current) available = latest
+        val current = versionCode(installedVersion(context)) ?: return Checked.DEV_BUILD
+        val latest = withContext(Dispatchers.IO) { runCatching { latestGitHubRelease(RELEASES) }.getOrNull() } ?: return Checked.FAILED
+        available = latest.takeIf { (versionCode(it) ?: 0) > current }
+        return if (available != null) Checked.NEWER else Checked.UP_TO_DATE
     }
 
     suspend fun install(context: Context) {

@@ -400,6 +400,7 @@ fun SettingsScreen(library: Library, themeId: String, onTheme: (String) -> Unit,
         engineVersion = withContext(Dispatchers.IO) { runCatching { YouTubeEngine.version(context) }.getOrDefault("?") }
     }
     var updatingEngine by remember { mutableStateOf(false) }
+    var checkingUpdate by remember { mutableStateOf(false) }
     Scaffold(containerColor = Color.Transparent, topBar = {
         TopAppBar(
             colors = barColors(),
@@ -409,11 +410,26 @@ fun SettingsScreen(library: Library, themeId: String, onTheme: (String) -> Unit,
         )
     }) { padding ->
         Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                stringResource(R.string.app_version, AppUpdate.installedVersion(context)),
-                style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.padding(horizontal = 12.dp),
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.app_version, AppUpdate.installedVersion(context)),
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(horizontal = 12.dp).weight(1f),
+                )
+                TextButton(enabled = !checkingUpdate, onClick = {
+                    scope.launch {
+                        checkingUpdate = true
+                        val message = when (AppUpdate.check(context, force = true)) {
+                            AppUpdate.Checked.NEWER -> null // the banner below says it
+                            AppUpdate.Checked.UP_TO_DATE -> R.string.update_none
+                            AppUpdate.Checked.DEV_BUILD -> R.string.update_dev_build
+                            AppUpdate.Checked.FAILED -> R.string.update_check_failed
+                        }
+                        message?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+                        checkingUpdate = false
+                    }
+                }) { Text(stringResource(if (checkingUpdate) R.string.checking else R.string.check_for_updates)) }
+            }
             UpdateBanner()
             SettingsSection(R.string.section_appearance)
             Text(stringResource(R.string.theme), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 12.dp))

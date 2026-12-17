@@ -253,4 +253,8 @@
     <string name="error_no_youtube_match">Kein passender YouTube-Treffer. Tippe, um das Video auszuwählen.</string>
     <string name="error_youtube_bot_check">YouTube will prüfen, dass du kein Bot bist. Versuch es später oder in einem anderen Netz.</string>
     <string name="error_youtube_unavailable">YouTube hat für dieses Video kein Audio.</string>
+    <string name="check_for_updates">Nach Updates suchen</string>
+    <string name="update_none">Ahoy ist auf dem neuesten Stand.</string>
+    <string name="update_dev_build">Entwicklungsversion: Updates kommen per Kabel.</string>
+    <string name="update_check_failed">GitHub ist nicht erreichbar. Versuch es später.</string>
 </resources>
