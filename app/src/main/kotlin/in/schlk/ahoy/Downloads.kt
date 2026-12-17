@@ -205,6 +205,10 @@ internal fun readableDownloadError(error: String?): String = when {
     error == DOWNLOAD_CANCELLED -> stringResource(R.string.download_cancelled)
     "403" in error -> stringResource(R.string.error_youtube_refused)
     "Errno 7" in error || "Unable to resolve host" in error || "No address associated" in error -> stringResource(R.string.error_no_network)
+    // The import module reports these in English; only Spotify jobs get them, and those rows open the video picker.
+    "No close YouTube match" in error || "No YouTube results" in error -> stringResource(R.string.error_no_youtube_match)
+    "not a bot" in error -> stringResource(R.string.error_youtube_bot_check)
+    "YouTube audio is unavailable" in error -> stringResource(R.string.error_youtube_unavailable)
     else -> error
 }
 

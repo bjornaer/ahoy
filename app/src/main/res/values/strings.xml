@@ -257,4 +257,7 @@
     <string name="deep_clean_explained">Frees about %1$s: empties the trash for good, deletes partial downloads, download history, caches and covers of removed songs. Your songs, playlists and keys stay.</string>
     <string name="deep_clean_confirm">Clean</string>
     <string name="deep_clean_done">Freed %1$s</string>
+    <string name="error_no_youtube_match">No close YouTube match. Tap to pick the video.</string>
+    <string name="error_youtube_bot_check">YouTube wants to check this isn\'t a bot. Try again later or on another network.</string>
+    <string name="error_youtube_unavailable">YouTube has no audio for this video.</string>
 </resources>

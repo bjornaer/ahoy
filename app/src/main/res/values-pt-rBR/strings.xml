@@ -256,4 +256,7 @@
     <string name="deep_clean_explained">Libera cerca de %1$s: esvazia a lixeira de vez e apaga downloads parciais, o histórico de downloads, caches e capas de músicas removidas. Suas músicas, playlists e chaves ficam.</string>
     <string name="deep_clean_confirm">Limpar</string>
     <string name="deep_clean_done">%1$s liberados</string>
+    <string name="error_no_youtube_match">Nenhuma correspondência próxima no YouTube. Toque para escolher o vídeo.</string>
+    <string name="error_youtube_bot_check">O YouTube quer verificar que você não é um robô. Tente mais tarde ou em outra rede.</string>
+    <string name="error_youtube_unavailable">O YouTube não tem áudio para este vídeo.</string>
 </resources>

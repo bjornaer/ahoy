@@ -256,4 +256,7 @@
     <string name="deep_clean_explained">Libera unos %1$s: vacía la papelera para siempre y borra descargas parciales, el historial de descargas, cachés y portadas de canciones eliminadas. Tus canciones, listas y claves se quedan.</string>
     <string name="deep_clean_confirm">Limpiar</string>
     <string name="deep_clean_done">Liberado: %1$s</string>
+    <string name="error_no_youtube_match">No hay una coincidencia cercana en YouTube. Toca para elegir el video.</string>
+    <string name="error_youtube_bot_check">YouTube quiere comprobar que no eres un bot. Inténtalo más tarde o en otra red.</string>
+    <string name="error_youtube_unavailable">YouTube no tiene audio para este video.</string>
 </resources>

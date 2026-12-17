@@ -250,4 +250,7 @@
     <string name="deep_clean_explained">Gibt etwa %1$s frei: leert den Papierkorb endgültig und löscht halbe Downloads, den Download-Verlauf, Caches und Cover entfernter Songs. Deine Songs, Playlists und Schlüssel bleiben.</string>
     <string name="deep_clean_confirm">Aufräumen</string>
     <string name="deep_clean_done">%1$s freigegeben</string>
+    <string name="error_no_youtube_match">Kein passender YouTube-Treffer. Tippe, um das Video auszuwählen.</string>
+    <string name="error_youtube_bot_check">YouTube will prüfen, dass du kein Bot bist. Versuch es später oder in einem anderen Netz.</string>
+    <string name="error_youtube_unavailable">YouTube hat für dieses Video kein Audio.</string>
 </resources>
