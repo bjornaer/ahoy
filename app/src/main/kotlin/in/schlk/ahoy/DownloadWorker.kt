@@ -31,6 +31,7 @@ import `in`.schlk.ahoy.importer.free.InternetArchiveSource
 import `in`.schlk.ahoy.importer.free.JamendoSource
 import `in`.schlk.ahoy.importer.streaming.Acquired
 import `in`.schlk.ahoy.importer.streaming.AudioAcquirer
+import `in`.schlk.ahoy.importer.streaming.BOT_CHECK
 import `in`.schlk.ahoy.importer.streaming.RemoteTrack
 import `in`.schlk.ahoy.importer.streaming.SecretStore
 import `in`.schlk.ahoy.importer.streaming.SpotifyAudioAcquirer
@@ -46,6 +47,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -164,9 +166,10 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val library = Library.get(applicationContext)
         library.requeueRunningDownloads()
         val youtube = YouTubeAudioAcquirer(applicationContext)
+        val botCheck = BotCheckBreaker()
         val acquirers = mapOf(
-            SOURCE_YOUTUBE to youtube,
-            SOURCE_SPOTIFY to SpotifyAudioAcquirer(YouTubePlaylistProvider(applicationContext), youtube),
+            SOURCE_YOUTUBE to botCheck.guard(youtube),
+            SOURCE_SPOTIFY to botCheck.guard(SpotifyAudioAcquirer(YouTubePlaylistProvider(applicationContext), youtube)),
         )
         val jamendoKey = SecretStore(applicationContext, "jamendo_credentials")
         // Jamendo first: its catalogue is licensed for download; the Archive is the wider net.
@@ -219,7 +222,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                                 active -= job.id
                             }
                         }
-                        if (acquirer == null) run() else streamingGate.withPermit { run().also { delay(STREAMING_PAUSE_MS) } }
+                        if (acquirer == null) run() else streamingGate.withPermit { run().also { if (!botCheck.tripped) delay(STREAMING_PAUSE_MS) } }
                     }
                 }.awaitAll()
                 added += outcomes.count { it == DownloadOutcome.SUCCESS }
@@ -228,6 +231,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             }
         } finally {
             ticker.cancel()
+            if (botCheck.tripped) BotCheckRetryWorker.enqueue(applicationContext)
         }
         notifyFinished(added, failed)
         Result.success()
@@ -260,7 +264,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
     companion object {
         const val SOURCE_SPOTIFY = "spotify"
         const val SOURCE_YOUTUBE = "youtube"
-        private const val STREAMING_PAUSE_MS = 2_000L
+        private const val STREAMING_PAUSE_MS = 6_000L
         private const val NOTIFICATION_ID = 42
         private const val DONE_NOTIFICATION_ID = 45
         private const val WORK_NAME = "free-music-downloads"
@@ -269,6 +273,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         suspend fun cancelAll(context: Context) {
             // ponytail: a job the worker is writing at this moment can still land as queued; Retry/next start picks it up.
             WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME).await()
+            BotCheckRetryWorker.cancel(context)
             Library.get(context).cancelPendingDownloads()
         }
 
@@ -283,6 +288,60 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 .build()
             // APPEND, not KEEP: a worker that has just seen an empty queue and is finishing would swallow this job.
             WorkManager.getInstance(context).enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+        }
+    }
+}
+
+/**
+ * After YouTube's first bot check, answers the rest of the run's songs with the same error without asking YouTube:
+ * more requests only prolong the block. Songs already downloaded or found at a free source still finish.
+ */
+internal class BotCheckBreaker {
+    @Volatile private var refusal: Acquired.Unavailable? = null
+    val tripped get() = refusal != null
+
+    fun guard(acquirer: AudioAcquirer) = object : AudioAcquirer by acquirer {
+        override suspend fun acquire(track: RemoteTrack, incomingDir: File): Acquired =
+            refusal ?: acquirer.acquire(track, incomingDir).also { if (it is Acquired.Unavailable && it.botCheck) refusal = it }
+    }
+}
+
+/** Puts the songs YouTube's bot check stopped back in the queue; returns how many. */
+internal suspend fun requeueBotChecked(library: Library): Int {
+    val blocked = library.downloads.first().filter { it.state == "failed" && BOT_CHECK in it.error.orEmpty() }
+    for (job in blocked) library.upsert(job.copy(state = "queued", error = null, bytesDone = 0, bytesTotal = null))
+    return blocked.size
+}
+
+/**
+ * Retries bot-checked downloads about 30, 60 and 120 minutes after the block, then leaves them to the user.
+ * Its own work rather than a delay on [DownloadWorker], so new downloads don't queue up behind the wait.
+ */
+class BotCheckRetryWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        if (runAttemptCount >= MAX_RETRIES || requeueBotChecked(Library.get(applicationContext)) == 0) return Result.success()
+        DownloadWorker.enqueue(applicationContext)
+        return Result.retry() // comes back later to see whether the block lasted
+    }
+
+    companion object {
+        private const val WORK_NAME = "bot-check-retry"
+        private const val MAX_RETRIES = 3
+        private const val WAIT_MINUTES = 30L
+
+        // ponytail: KEEP, so a retry that is blocked again can't restart the count; a new block within
+        // the last wait gets no retries of its own.
+        fun enqueue(context: Context) {
+            val request = OneTimeWorkRequestBuilder<BotCheckRetryWorker>()
+                .setInitialDelay(WAIT_MINUTES, TimeUnit.MINUTES)
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, WAIT_MINUTES, TimeUnit.MINUTES)
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.KEEP, request)
+        }
+
+        fun cancel(context: Context) {
+            WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)
         }
     }
 }

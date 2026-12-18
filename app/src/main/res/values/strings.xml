@@ -257,7 +257,7 @@
     <string name="deep_clean_confirm">Clean</string>
     <string name="deep_clean_done">Freed %1$s</string>
     <string name="error_no_youtube_match">No close YouTube match. Tap to pick the video.</string>
-    <string name="error_youtube_bot_check">YouTube wants to check this isn\'t a bot. Try again later or on another network.</string>
+    <string name="error_youtube_bot_check">YouTube\'s bot check. Ahoy tries again by itself later; another network often helps sooner.</string>
     <string name="error_youtube_unavailable">YouTube has no audio for this video.</string>
     <string name="check_for_updates">Check for updates</string>
     <string name="update_none">Ahoy is up to date.</string>

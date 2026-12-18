@@ -32,12 +32,18 @@ data class RemoteTrack(
     val pageUrl: String? = null,
 )
 
+/** The stable part of yt-dlp's bot-check error. */
+const val BOT_CHECK = "not a bot"
+
 /** What an [AudioAcquirer] hands back for one track. */
 sealed interface Acquired {
     /** Audio saved in `.incoming/`; the library validates, names and moves it into `Songs/`. */
     data class Saved(val file: File) : Acquired
     /** Nothing was saved. [message] is shown on the missing entry. */
-    data class Unavailable(val message: String) : Acquired
+    data class Unavailable(val message: String) : Acquired {
+        /** YouTube's "Sign in to confirm you're not a bot": it's about this network, not this video, and passes with time. */
+        val botCheck get() = BOT_CHECK in message
+    }
 }
 
 /**

@@ -42,6 +42,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.LaunchedEffect
+import `in`.schlk.ahoy.importer.streaming.BOT_CHECK
 import `in`.schlk.ahoy.importer.streaming.RemoteTrack
 import `in`.schlk.ahoy.importer.streaming.YouTubePlaylistProvider
 import androidx.compose.ui.Alignment
@@ -203,11 +204,11 @@ private fun DownloadJob.refusedByYouTube() =
 internal fun readableDownloadError(error: String?): String = when {
     error == null -> stringResource(R.string.download_failed)
     error == DOWNLOAD_CANCELLED -> stringResource(R.string.download_cancelled)
+    BOT_CHECK in error -> stringResource(R.string.error_youtube_bot_check) // before 403: the text includes the video id
     "403" in error -> stringResource(R.string.error_youtube_refused)
     "Errno 7" in error || "Unable to resolve host" in error || "No address associated" in error -> stringResource(R.string.error_no_network)
     // The import module reports these in English; only Spotify jobs get them, and those rows open the video picker.
     "No close YouTube match" in error || "No YouTube results" in error -> stringResource(R.string.error_no_youtube_match)
-    "not a bot" in error -> stringResource(R.string.error_youtube_bot_check)
     "YouTube audio is unavailable" in error -> stringResource(R.string.error_youtube_unavailable)
     else -> error
 }

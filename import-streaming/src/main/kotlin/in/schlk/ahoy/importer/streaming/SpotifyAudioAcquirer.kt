@@ -45,7 +45,10 @@ class SpotifyAudioAcquirer(
                 }
                 when (val result = downloader.acquire(candidates.first { it.remoteId == song.id }, incomingDir)) {
                     is Acquired.Saved -> return@withContext result
-                    is Acquired.Unavailable -> failure = result
+                    is Acquired.Unavailable -> {
+                        if (result.botCheck) return@withContext result // every other candidate would get the same answer
+                        failure = result
+                    }
                 }
                 remaining = remaining.filter { it.id != song.id }
                 next = matchTrack(wanted, remaining)

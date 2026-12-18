@@ -204,4 +204,24 @@ class DownloadWorkerTest {
         assertEquals("internet_archive", done.source)
         assertEquals("Vienna", done.title)
     }
+
+    @Test fun aBotCheckStopsAskingYouTubeAndTheSongsCanBeRequeued() = runBlocking {
+        var asked = 0
+        val youtube = object : AudioAcquirer {
+            override val id = ProviderId.YOUTUBE
+            override suspend fun acquire(track: RemoteTrack, incomingDir: File): Acquired {
+                asked++
+                return Acquired.Unavailable("ERROR: [youtube] a403b: Sign in to confirm you\u2019re not a bot.")
+            }
+        }
+        val guarded = BotCheckBreaker().guard(youtube)
+        val jobs = listOf("a", "b").map { job().copy(id = it, source = DownloadWorker.SOURCE_YOUTUBE, remoteId = it) }
+        for (job in jobs + job().copy(id = "gone", state = "failed", error = "Video unavailable")) library.upsert(job)
+        for (job in jobs) assertEquals(DownloadOutcome.FAILED, processDownloadJob(library, job, acquirer = guarded))
+        assertEquals(1, asked)
+
+        assertEquals(2, requeueBotChecked(library))
+        assertEquals(listOf("a", "b"), library.pendingDownloads().map { it.id }.sorted())
+        assertEquals("failed", library.downloadJob("gone")!!.state)
+    }
 }
