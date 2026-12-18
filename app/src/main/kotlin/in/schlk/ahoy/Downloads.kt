@@ -68,7 +68,9 @@ import `in`.schlk.ahoy.library.matchTrack
 import kotlinx.coroutines.CancellationException
 import `in`.schlk.ahoy.library.DOWNLOAD_CANCELLED
 import `in`.schlk.ahoy.library.DOWNLOAD_WAITING
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 internal fun freeAllowedHosts(source: SourceId) = when (source) {
@@ -177,11 +179,15 @@ internal fun DownloadJob.switchedTo(track: FreeTrack, file: FreeFile) = copy(
     error = null,
 )
 
-/** Puts failed jobs back in the queue, keeping their playlist links. */
+/** Puts failed jobs back in the queue, keeping their playlist links; long lists go in batches unless Settings says otherwise. */
 internal suspend fun retryDownloads(context: Context, library: Library, jobs: List<DownloadJob>) {
     if (jobs.isEmpty()) return
-    for (job in jobs) library.upsert(job.requeued())
-    DownloadWorker.enqueue(context)
+    val batches = ImportSettings.retryInBatches(context)
+    // Leaving the screen must not stop a long list half way.
+    withContext(NonCancellable) {
+        jobs.forEachIndexed { index, job -> library.upsert(job.requeued(if (batches) batchState(index) else "queued")) }
+        DownloadWorker.enqueue(context)
+    }
 }
 
 internal fun DownloadJob.requeued(state: String = "queued") = copy(state = state, error = null, bytesDone = 0, bytesTotal = null)

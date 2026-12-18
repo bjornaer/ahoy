@@ -29,4 +29,11 @@ object ImportSettings {
     fun setAllowMobileData(context: Context, allow: Boolean) {
         prefs(context).edit { putBoolean("allow_mobile_data", allow) }
     }
+
+    /** Whether "Retry all" on a long list goes a batch at a time, like "Download in batches". */
+    fun retryInBatches(context: Context): Boolean = prefs(context).getBoolean("retry_in_batches", true)
+
+    fun setRetryInBatches(context: Context, batches: Boolean) {
+        prefs(context).edit { putBoolean("retry_in_batches", batches) }
+    }
 }

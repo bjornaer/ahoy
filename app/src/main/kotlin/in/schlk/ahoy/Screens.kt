@@ -462,6 +462,7 @@ fun SettingsScreen(library: Library, themeId: String, onTheme: (String) -> Unit,
     val secrets = remember { SecretStore(context, "jamendo_credentials") }
     var jamendoClientId by remember { mutableStateOf(secrets.get("client_id").orEmpty()) }
     var allowMobileData by remember { mutableStateOf(ImportSettings.allowMobileData(context)) }
+    var retryInBatches by remember { mutableStateOf(ImportSettings.retryInBatches(context)) }
     val metadataSecrets = remember { SecretStore(context, "metadata_credentials") }
     var audioDbKey by remember { mutableStateOf(metadataSecrets.get("audiodb_api_key").orEmpty()) }
     var lastFmKey by remember { mutableStateOf(metadataSecrets.get("lastfm_api_key").orEmpty()) }
@@ -537,6 +538,16 @@ fun SettingsScreen(library: Library, themeId: String, onTheme: (String) -> Unit,
                     ImportSettings.setAllowMobileData(context, it)
                 })
                 Text(stringResource(R.string.allow_mobile_data))
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = retryInBatches, onCheckedChange = {
+                    retryInBatches = it
+                    ImportSettings.setRetryInBatches(context, it)
+                })
+                Column {
+                    Text(stringResource(R.string.retry_in_batches))
+                    Text(stringResource(R.string.batches_explained, BATCH_SIZE, NextBatchWorker.WAIT_MINUTES), style = MaterialTheme.typography.bodySmall)
+                }
             }
             Text(
                 stringResource(R.string.youtube_engine_version, engineVersion ?: stringResource(R.string.checking)),
