@@ -67,6 +67,7 @@ import `in`.schlk.ahoy.library.WantedTrack
 import `in`.schlk.ahoy.library.matchTrack
 import kotlinx.coroutines.CancellationException
 import `in`.schlk.ahoy.library.DOWNLOAD_CANCELLED
+import `in`.schlk.ahoy.library.DOWNLOAD_WAITING
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -104,7 +105,7 @@ internal suspend fun queueFreeDownload(library: Library, track: FreeTrack, file:
  * Queues a Spotify or YouTube track; the worker finds the audio with the matching acquirer.
  * Call [DownloadWorker.enqueue] once after the batch.
  */
-internal suspend fun queueStreamingDownload(library: Library, source: String, wanted: WantedTrack, entryId: String?): DownloadJob {
+internal suspend fun queueStreamingDownload(library: Library, source: String, wanted: WantedTrack, entryId: String?, state: String = "queued"): DownloadJob {
     val job = DownloadJob(
         id = UUID.randomUUID().toString(),
         source = source,
@@ -121,6 +122,7 @@ internal suspend fun queueStreamingDownload(library: Library, source: String, wa
         createdAt = System.currentTimeMillis(),
         remoteId = wanted.remoteId,
         isrc = wanted.isrc,
+        state = state,
     )
     library.upsert(job)
     return job
@@ -178,9 +180,11 @@ internal fun DownloadJob.switchedTo(track: FreeTrack, file: FreeFile) = copy(
 /** Puts failed jobs back in the queue, keeping their playlist links. */
 internal suspend fun retryDownloads(context: Context, library: Library, jobs: List<DownloadJob>) {
     if (jobs.isEmpty()) return
-    for (job in jobs) library.upsert(job.copy(state = "queued", error = null, bytesDone = 0, bytesTotal = null))
+    for (job in jobs) library.upsert(job.requeued())
     DownloadWorker.enqueue(context)
 }
+
+internal fun DownloadJob.requeued(state: String = "queued") = copy(state = state, error = null, bytesDone = 0, bytesTotal = null)
 
 /** Installs the latest verified yt-dlp. Returns the installed version (null on failure) and a line for a toast. */
 internal suspend fun updateYouTubeEngine(context: Context): Pair<String?, String> = try {
@@ -235,7 +239,8 @@ fun rememberNotificationGate(): (action: () -> Unit) -> Unit {
     }
 }
 
-internal fun DownloadJob.isActive() = state == "queued" || state == "running"
+internal fun DownloadJob.isActive() = state in ACTIVE_STATES
+internal val ACTIVE_STATES = setOf("queued", "running", DOWNLOAD_WAITING)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -254,7 +259,7 @@ fun DownloadsScreen(library: Library) {
     val refused = jobs.filter { it.refusedByYouTube() }
     // Running first so progress sits at the top; newest finished first.
     val sections = listOf(
-        R.string.downloads_active to jobs.filter { it.isActive() }.sortedBy { if (it.state == "running") 0 else 1 },
+        R.string.downloads_active to jobs.filter { it.isActive() }.sortedBy { listOf("running", "queued", DOWNLOAD_WAITING).indexOf(it.state) },
         R.string.downloads_failed to jobs.filter { it.state == "failed" },
         R.string.downloads_finished to jobs.filter { it.state == "done" }.reversed(),
     ).filter { it.second.isNotEmpty() }
@@ -339,6 +344,7 @@ private fun DownloadRow(job: DownloadJob, retry: () -> Unit, remove: () -> Unit,
                     }
                     // A queued job with an error is waiting to retry after a dropped connection.
                     "queued" -> Text(job.error?.let { stringResource(R.string.download_retrying, readableDownloadError(it)) } ?: stringResource(R.string.download_waiting), maxLines = 2)
+                    DOWNLOAD_WAITING -> Text(stringResource(R.string.download_waiting_batch), maxLines = 2)
                     "failed" -> Text(readableDownloadError(job.error), color = MaterialTheme.colorScheme.error, maxLines = 3)
                 }
             }
@@ -351,7 +357,7 @@ private fun DownloadRow(job: DownloadJob, retry: () -> Unit, remove: () -> Unit,
                     IconButton(onClick = retry) { Icon(Icons.Default.Refresh, stringResource(R.string.retry)) }
                     IconButton(onClick = remove) { Icon(Icons.Default.Close, stringResource(R.string.remove)) }
                 }
-                "queued" -> IconButton(onClick = remove) { Icon(Icons.Default.Close, stringResource(R.string.cancel_download)) }
+                "queued", DOWNLOAD_WAITING -> IconButton(onClick = remove) { Icon(Icons.Default.Close, stringResource(R.string.cancel_download)) }
             }
         },
     )

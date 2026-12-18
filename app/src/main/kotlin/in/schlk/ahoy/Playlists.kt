@@ -66,6 +66,8 @@ import `in`.schlk.ahoy.library.LibraryException
 import `in`.schlk.ahoy.library.PlaylistSummary
 import `in`.schlk.ahoy.library.SongState
 import `in`.schlk.ahoy.library.WantedTrack
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
@@ -255,10 +257,10 @@ fun PlaylistScreen(
     val withNotification = rememberNotificationGate()
 
     /** Queues (or retries) one entry's download. Call DownloadWorker.enqueue once after the batch. */
-    suspend fun downloadEntry(row: EntryWithSong, source: String) {
+    suspend fun downloadEntry(row: EntryWithSong, source: String, state: String = "queued") {
             val failed = downloadJobs.lastOrNull { it.entryId == row.entry.id && it.state == "failed" }?.let { library.downloadJob(it.id) }
             if (failed != null) {
-                retryDownloads(context, library, listOf(failed))
+                library.upsert(failed.requeued(state))
             } else {
                 val entry = row.entry
                 val wanted = WantedTrack(
@@ -271,7 +273,7 @@ fun PlaylistScreen(
                     remoteId = entry.wantedRemoteId,
                     pageUrl = entry.wantedPageUrl,
                 )
-                queueStreamingDownload(library, source, wanted, entry.id)
+                queueStreamingDownload(library, source, wanted, entry.id, state)
             }
     }
 
@@ -283,7 +285,7 @@ fun PlaylistScreen(
     // Only entries that came from Spotify or YouTube know where to download from; file imports can't.
     fun EntryWithSong.downloadSource(): String? = when {
         playable() || entry.wantedRemoteId.isNullOrEmpty() -> null
-        downloadJobs.any { it.entryId == entry.id && (it.state == "queued" || it.state == "running") } -> null
+        downloadJobs.any { it.entryId == entry.id && it.state in ACTIVE_STATES } -> null
         entry.wantedSource == "SPOTIFY" -> DownloadWorker.SOURCE_SPOTIFY
         entry.wantedSource == "YOUTUBE" -> DownloadWorker.SOURCE_YOUTUBE
         else -> null
@@ -300,11 +302,16 @@ fun PlaylistScreen(
         }
     }
 
-    fun downloadAllMissing() = withNotification {
+    fun downloadAllMissing(batches: Boolean = false) = withNotification {
         scope.launch {
-            downloadable.forEach { row -> row.downloadSource()?.let { downloadEntry(row, it) } }
-            DownloadWorker.enqueue(context)
-            val message = if (downloadable.size == 1) resources.getString(R.string.download_queued) else resources.getString(R.string.album_download_queued, downloadable.size)
+            // Leaving the playlist must not stop a long list half way. The list is fixed first: it shrinks as songs are queued.
+            val count = withContext(NonCancellable) {
+                val wanted = downloadable.mapNotNull { row -> row.downloadSource()?.let { row to it } }
+                wanted.forEachIndexed { index, (row, source) -> downloadEntry(row, source, if (batches) batchState(index) else "queued") }
+                DownloadWorker.enqueue(context)
+                wanted.size
+            }
+            val message = if (count == 1) resources.getString(R.string.download_queued) else resources.getString(R.string.album_download_queued, count)
             Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
         }
     }
@@ -350,6 +357,9 @@ fun PlaylistScreen(
                         Text(pluralStringResource(R.plurals.n_missing_songs, downloadable.size, downloadable.size), Modifier.weight(1f))
                         TextButton(onClick = { downloadAllMissing() }) { Text(stringResource(R.string.download)) }
                     }
+                    if (downloadable.size > BATCH_SIZE) TextButton(onClick = { downloadAllMissing(batches = true) }, Modifier.align(Alignment.End).padding(end = 8.dp)) {
+                        Text(stringResource(R.string.download_in_batches))
+                    }
                 }
             }
             items(rows, key = { it.entry.id }) { row ->
@@ -357,7 +367,7 @@ fun PlaylistScreen(
                     val song = row.song
                     val missing = !row.playable()
                     val jobError = downloadJobs.lastOrNull { it.entryId == row.entry.id && it.state == "failed" }?.error
-                    val jobActive = downloadJobs.any { it.entryId == row.entry.id && (it.state == "queued" || it.state == "running") }
+                    val jobActive = downloadJobs.any { it.entryId == row.entry.id && it.state in ACTIVE_STATES }
                     var entryMenu by remember(row.entry.id) { mutableStateOf(false) }
                     Surface(color = if (dragging) MaterialTheme.colorScheme.surface else Color.Transparent, shadowElevation = if (dragging) 6.dp else 0.dp) {
                         Column {

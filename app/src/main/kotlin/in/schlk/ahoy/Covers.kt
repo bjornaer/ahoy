@@ -32,7 +32,7 @@ class CoverWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         val title = applicationContext.getString(R.string.finding_covers)
         var found = 0
         missing.forEachIndexed { index, song ->
-            setForeground(workForeground(applicationContext, NOTIFICATION_ID, title,
+            showForeground(workForeground(applicationContext, NOTIFICATION_ID, title,
                 applicationContext.getString(R.string.n_of_m, index + 1, missing.size), null, android.R.drawable.stat_sys_download))
             if (findMissingCover(applicationContext, library, song)) found++
         }

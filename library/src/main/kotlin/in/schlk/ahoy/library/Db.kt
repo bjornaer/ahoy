@@ -233,7 +233,7 @@ interface LibraryDao {
     @Query("UPDATE song SET remote_id = :remoteId WHERE id = :songId")
     suspend fun setSongRemoteId(songId: String, remoteId: String)
 
-    @Query("SELECT COUNT(*) FROM download_job WHERE state IN ('queued', 'running')")
+    @Query("SELECT COUNT(*) FROM download_job WHERE state IN ('queued', 'running', 'waiting')")
     fun activeDownloadCount(): Flow<Int>
 
     @Query("SELECT id, entry_id AS entryId, state, error FROM download_job WHERE entry_id IN (SELECT id FROM playlist_entry WHERE playlist_id = :playlistId) ORDER BY created_at")
@@ -245,8 +245,14 @@ interface LibraryDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(job: DownloadJob)
 
-    @Query("UPDATE download_job SET state = 'failed', error = :reason WHERE state IN ('queued', 'running')")
+    @Query("UPDATE download_job SET state = 'failed', error = :reason WHERE state IN ('queued', 'running', 'waiting')")
     suspend fun failPendingDownloads(reason: String)
+
+    @Query("UPDATE download_job SET state = 'queued' WHERE id IN (SELECT id FROM download_job WHERE state = 'waiting' ORDER BY created_at LIMIT :count)")
+    suspend fun releaseWaitingDownloads(count: Int): Int
+
+    @Query("SELECT COUNT(*) FROM download_job WHERE state = 'waiting'")
+    suspend fun waitingDownloadCount(): Int
 
     @Query("UPDATE download_job SET state = 'queued' WHERE state = 'running'")
     suspend fun requeueRunningDownloads()

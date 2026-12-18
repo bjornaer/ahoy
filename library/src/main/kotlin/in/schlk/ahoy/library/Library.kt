@@ -70,6 +70,9 @@ class Library(
     suspend fun upsert(job: DownloadJob) = dao.upsert(job)
     suspend fun pendingDownloads() = dao.pendingDownloads()
     suspend fun requeueRunningDownloads() = dao.requeueRunningDownloads()
+    /** Moves the oldest [count] jobs held back for a later batch ([DOWNLOAD_WAITING]) into the queue; returns how many. */
+    suspend fun releaseWaitingDownloads(count: Int) = dao.releaseWaitingDownloads(count)
+    suspend fun waitingDownloadCount() = dao.waitingDownloadCount()
     /** Stop everything waiting: the jobs stay listed as failed with [DOWNLOAD_CANCELLED], so Retry brings them back. */
     suspend fun cancelPendingDownloads() = dao.failPendingDownloads(DOWNLOAD_CANCELLED)
     suspend fun setDownloadProgress(id: String, done: Long, total: Long?) = dao.setDownloadProgress(id, done, total)
@@ -673,3 +676,6 @@ private fun sha256(f: File): String {
 
 /** The error a download job gets when the user cancels the queue. */
 const val DOWNLOAD_CANCELLED = "cancelled"
+
+/** [DownloadJob.state] of a song held back for a later batch; Library.releaseWaitingDownloads queues it. */
+const val DOWNLOAD_WAITING = "waiting"

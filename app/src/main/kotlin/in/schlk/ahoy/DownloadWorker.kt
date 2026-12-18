@@ -37,6 +37,7 @@ import `in`.schlk.ahoy.importer.streaming.SecretStore
 import `in`.schlk.ahoy.importer.streaming.SpotifyAudioAcquirer
 import `in`.schlk.ahoy.importer.streaming.YouTubeAudioAcquirer
 import `in`.schlk.ahoy.importer.streaming.YouTubePlaylistProvider
+import `in`.schlk.ahoy.library.DOWNLOAD_WAITING
 import `in`.schlk.ahoy.library.DownloadJob
 import `in`.schlk.ahoy.library.Library
 import `in`.schlk.ahoy.library.LibraryException
@@ -183,7 +184,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         // Written from the download threads, read by the ticker below.
         val active = ConcurrentHashMap<String, Pair<Long, Long?>>()
 
-        setForeground(foregroundInfo(applicationContext.getString(R.string.notification_preparing)))
+        showForeground(foregroundInfo(applicationContext.getString(R.string.notification_preparing)))
         // One tick a second: progress into the database for the Downloads tab, and into the notification.
         val ticker = launch {
             while (true) {
@@ -197,7 +198,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 } else {
                     applicationContext.getString(R.string.notification_active, snapshot.size)
                 }
-                setForeground(foregroundInfo(text))
+                showForeground(foregroundInfo(text))
             }
         }
         var added = 0
@@ -233,12 +234,15 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             ticker.cancel()
             if (botCheck.tripped) BotCheckRetryWorker.enqueue(applicationContext)
         }
-        notifyFinished(added, failed)
+        val waiting = library.waitingDownloadCount() > 0
+        val wait = if (botCheck.tripped) NextBatchWorker.BLOCKED_WAIT_MINUTES else NextBatchWorker.WAIT_MINUTES
+        if (waiting) NextBatchWorker.enqueue(applicationContext, wait, restart = added + failed > 0)
+        notifyFinished(added, failed, nextBatchMinutes = wait.takeIf { waiting })
         Result.success()
     }
 
     /** The progress notification goes away with the worker; this one says how it ended. */
-    private fun notifyFinished(added: Int, failed: Int) {
+    private fun notifyFinished(added: Int, failed: Int, nextBatchMinutes: Long?) {
         if (added + failed == 0) return
         if (ContextCompat.checkSelfPermission(applicationContext, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val resources = applicationContext.resources
@@ -247,6 +251,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val notification = NotificationCompat.Builder(applicationContext, WORK_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setContentTitle(title)
+            .setContentText(nextBatchMinutes?.let { resources.getString(R.string.next_batch_in, it) })
             .setContentIntent(openApp(applicationContext, DONE_NOTIFICATION_ID, MainActivity.ACTION_OPEN_DOWNLOADS))
             .setAutoCancel(true)
             .build()
@@ -274,6 +279,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             // ponytail: a job the worker is writing at this moment can still land as queued; Retry/next start picks it up.
             WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME).await()
             BotCheckRetryWorker.cancel(context)
+            NextBatchWorker.cancel(context)
             Library.get(context).cancelPendingDownloads()
         }
 
@@ -306,10 +312,16 @@ internal class BotCheckBreaker {
     }
 }
 
-/** Puts the songs YouTube's bot check stopped back in the queue; returns how many. */
+/** Songs per batch. Bigger playlists get a "Download in batches" choice. */
+internal const val BATCH_SIZE = 25
+
+/** The state for the [index]th job of a batched download: the first batch starts now, the rest wait for [NextBatchWorker]. */
+internal fun batchState(index: Int) = if (index < BATCH_SIZE) "queued" else DOWNLOAD_WAITING
+
+/** Puts the songs YouTube's bot check stopped back in the queue, a batch at a time; returns how many. */
 internal suspend fun requeueBotChecked(library: Library): Int {
     val blocked = library.downloads.first().filter { it.state == "failed" && BOT_CHECK in it.error.orEmpty() }
-    for (job in blocked) library.upsert(job.copy(state = "queued", error = null, bytesDone = 0, bytesTotal = null))
+    blocked.forEachIndexed { index, job -> library.upsert(job.requeued(batchState(index))) }
     return blocked.size
 }
 
@@ -343,6 +355,49 @@ class BotCheckRetryWorker(context: Context, params: WorkerParameters) : Coroutin
         fun cancel(context: Context) {
             WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)
         }
+    }
+}
+
+/**
+ * Releases the next batch of held-back songs. [DownloadWorker] schedules it when a run ends, so the wait counts from
+ * the last download and batches never pile up while the phone is offline.
+ */
+class NextBatchWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        if (Library.get(applicationContext).releaseWaitingDownloads(BATCH_SIZE) > 0) DownloadWorker.enqueue(applicationContext)
+        return Result.success()
+    }
+
+    companion object {
+        const val WAIT_MINUTES = 15L
+        /** After a bot check; longer than [BotCheckRetryWorker]'s first wait, so the blocked songs go first. */
+        const val BLOCKED_WAIT_MINUTES = 60L
+        private const val WORK_NAME = "next-download-batch"
+
+        /** [restart] the wait after a run that downloaded something; an empty run (each app start) must not push it back. */
+        fun enqueue(context: Context, waitMinutes: Long, restart: Boolean) {
+            val request = OneTimeWorkRequestBuilder<NextBatchWorker>().setInitialDelay(waitMinutes, TimeUnit.MINUTES).build()
+            val policy = if (restart) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP
+            WorkManager.getInstance(context).enqueueUniqueWork(WORK_NAME, policy, request)
+        }
+
+        fun cancel(context: Context) {
+            WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)
+        }
+    }
+}
+
+/**
+ * Shows the progress notification if Android allows it. Work that starts while the app is closed (a later batch, a retry)
+ * may not become a foreground service; it then runs as a plain job, which the system stops after about 10 minutes and
+ * starts again later.
+ */
+internal suspend fun CoroutineWorker.showForeground(info: ForegroundInfo) {
+    try {
+        setForeground(info)
+    } catch (e: CancellationException) {
+        throw e // also an IllegalStateException
+    } catch (_: IllegalStateException) {
     }
 }
 

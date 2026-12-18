@@ -275,4 +275,8 @@
         <item quantity="one">%d song without artist</item>
         <item quantity="other">%d songs without artist</item>
     </plurals>
+    <string name="download_in_batches">Download in batches</string>
+    <string name="batches_explained">%1$d songs at a time with %2$d-minute breaks. Slower, but YouTube is less likely to block it.</string>
+    <string name="download_waiting_batch">Waiting for a later batch</string>
+    <string name="next_batch_in">Next batch in about %1$d minutes</string>
 </resources>

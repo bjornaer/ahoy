@@ -72,6 +72,7 @@ import `in`.schlk.ahoy.library.WantedTrack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -194,36 +195,39 @@ fun StreamingImportScreen(
         }
     }
 
-    suspend fun finishImport() {
+    suspend fun finishImport(batches: Boolean = false) {
         busy = true
         error = null
         try {
             var firstPlaylist: String? = null
             var queued = 0
-            for (draft in drafts) {
-                val tracks = draft.tracks.filter { it.included }.map { it.wanted to it.songId() }
-                if (tracks.isEmpty()) continue
-                if (standalone) {
-                    if (tracks[0].second == null) {
-                        queueStreamingDownload(library, downloadSource!!, tracks[0].first, entryId = null)
-                        queued++
+            // Leaving this screen must not stop a long list half way.
+            withContext(NonCancellable) {
+                for (draft in drafts) {
+                    val tracks = draft.tracks.filter { it.included }.map { it.wanted to it.songId() }
+                    if (tracks.isEmpty()) continue
+                    if (standalone) {
+                        if (tracks[0].second == null) {
+                            queueStreamingDownload(library, downloadSource!!, tracks[0].first, entryId = null)
+                            queued++
+                        }
+                        continue
                     }
-                    continue
-                }
-                val playlistId = library.importPlaylist(draft.name, tracks, draft.mergeInto)
-                if (firstPlaylist == null) firstPlaylist = playlistId
-                if (downloadSource == null) continue
-                // Merging appends, so this draft's entries are the last ones, in track order.
-                val entryIds = library.entriesNow(playlistId).takeLast(tracks.size).map { it.id }
-                tracks.forEachIndexed { index, (wanted, songId) ->
-                    if (songId == null) {
-                        queueStreamingDownload(library, downloadSource, wanted, entryIds[index])
-                        queued++
+                    val playlistId = library.importPlaylist(draft.name, tracks, draft.mergeInto)
+                    if (firstPlaylist == null) firstPlaylist = playlistId
+                    if (downloadSource == null) continue
+                    // Merging appends, so this draft's entries are the last ones, in track order.
+                    val entryIds = library.entriesNow(playlistId).takeLast(tracks.size).map { it.id }
+                    tracks.forEachIndexed { index, (wanted, songId) ->
+                        if (songId == null) {
+                            queueStreamingDownload(library, downloadSource, wanted, entryIds[index], if (batches) batchState(queued) else "queued")
+                            queued++
+                        }
                     }
                 }
+                if (queued > 0) DownloadWorker.enqueue(context)
             }
             if (queued > 0) {
-                DownloadWorker.enqueue(context)
                 val message = if (queued == 1) resources.getString(R.string.download_queued) else resources.getString(R.string.album_download_queued, queued)
                 Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
             }
@@ -425,6 +429,16 @@ fun StreamingImportScreen(
                 }
             }
             if (step == ImportStep.SUMMARY) {
+                val toDownload = if (downloadSource == null) 0 else drafts.sumOf { draft -> draft.tracks.count { it.included && it.songId() == null } }
+                if (toDownload > BATCH_SIZE) Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
+                    OutlinedButton(
+                        enabled = !busy,
+                        colors = onGradientButtonColors(),
+                        onClick = { withNotification { scope.launch { finishImport(batches = true) } } },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(stringResource(R.string.download_in_batches)) }
+                    Text(stringResource(R.string.batches_explained, BATCH_SIZE, NextBatchWorker.WAIT_MINUTES), style = MaterialTheme.typography.bodySmall)
+                }
                 Button(
                     enabled = drafts.any { draft -> draft.tracks.any { it.included } } && !busy,
                     onClick = { withNotification { scope.launch { finishImport() } } },

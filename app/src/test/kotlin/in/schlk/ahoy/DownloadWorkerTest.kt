@@ -224,4 +224,17 @@ class DownloadWorkerTest {
         assertEquals(listOf("a", "b"), library.pendingDownloads().map { it.id }.sorted())
         assertEquals("failed", library.downloadJob("gone")!!.state)
     }
+
+    @Test fun batchesHoldSongsBackAndReleaseThemInOrder() = runBlocking {
+        repeat(BATCH_SIZE * 2 + 1) { library.upsert(job().copy(id = "j$it", createdAt = it.toLong(), state = batchState(it))) }
+        assertEquals(BATCH_SIZE, library.pendingDownloads().size)
+        assertEquals(BATCH_SIZE * 2 + 1, library.activeDownloadCount.first())
+
+        assertEquals(BATCH_SIZE, library.releaseWaitingDownloads(BATCH_SIZE))
+        assertEquals("j${BATCH_SIZE * 2 - 1}", library.pendingDownloads().last().id)
+        assertEquals(1, library.waitingDownloadCount())
+
+        library.cancelPendingDownloads()
+        assertEquals(0, library.releaseWaitingDownloads(BATCH_SIZE))
+    }
 }

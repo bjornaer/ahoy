@@ -276,4 +276,8 @@
         <item quantity="many">%d canciones sin artista</item>
         <item quantity="other">%d canciones sin artista</item>
     </plurals>
+    <string name="download_in_batches">Descargar por tandas</string>
+    <string name="batches_explained">%1$d canciones por tanda con pausas de %2$d minutos. Más lento, pero es menos probable que YouTube lo bloquee.</string>
+    <string name="download_waiting_batch">Esperando una tanda posterior</string>
+    <string name="next_batch_in">Próxima tanda en unos %1$d minutos</string>
 </resources>
