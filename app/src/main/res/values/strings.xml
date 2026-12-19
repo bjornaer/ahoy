@@ -304,4 +304,5 @@
         <item quantity="one">Also deletes %d backup saved in Downloads.</item>
         <item quantity="other">Also deletes %d backups saved in Downloads.</item>
     </plurals>
+    <string name="storage_why_not_compress">Why not compress songs more? Most formats, like MP3 and M4A, are already compressed. Zipping them saves next to nothing, and shrinking them further costs sound quality. So Ahoy keeps your files as they are.</string>
 </resources>

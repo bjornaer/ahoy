@@ -306,4 +306,5 @@
         <item quantity="many">También borra %d copias de seguridad guardadas en Descargas.</item>
         <item quantity="other">También borra %d copias de seguridad guardadas en Descargas.</item>
     </plurals>
+    <string name="storage_why_not_compress">¿Por qué no comprimir más las canciones? La mayoría de los formatos, como MP3 y M4A, ya están comprimidos. Meterlos en un zip casi no ahorra nada, y reducirlos más empeora el sonido. Por eso Ahoy deja tus archivos como están.</string>
 </resources>

@@ -297,4 +297,5 @@
         <item quantity="one">Löscht auch %d Sicherung unter Downloads.</item>
         <item quantity="other">Löscht auch %d Sicherungen unter Downloads.</item>
     </plurals>
+    <string name="storage_why_not_compress">Warum nicht stärker komprimieren? Die meisten Formate wie MP3 und M4A sind schon komprimiert. Zippen spart fast nichts, und weiteres Verkleinern kostet Klangqualität. Deshalb lässt Ahoy deine Dateien, wie sie sind.</string>
 </resources>

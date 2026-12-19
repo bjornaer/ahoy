@@ -130,6 +130,11 @@ internal fun StorageSection(library: Library) {
     }) {
         Text(stringResource(if (cleaning) R.string.cleaning else R.string.deep_clean))
     }
+    Text(
+        stringResource(R.string.storage_why_not_compress),
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.padding(horizontal = 12.dp),
+    )
     if (confirming) {
         AlertDialog(
             onDismissRequest = { confirming = false },

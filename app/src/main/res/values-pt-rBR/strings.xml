@@ -306,4 +306,5 @@
         <item quantity="many">Também apaga %d backups salvos em Downloads.</item>
         <item quantity="other">Também apaga %d backups salvos em Downloads.</item>
     </plurals>
+    <string name="storage_why_not_compress">Por que não comprimir mais as músicas? A maioria dos formatos, como MP3 e M4A, já é comprimida. Compactar em zip quase não economiza nada, e reduzir mais piora o som. Por isso o Ahoy mantém seus arquivos como estão.</string>
 </resources>
