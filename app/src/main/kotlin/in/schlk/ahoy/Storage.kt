@@ -24,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import `in`.schlk.ahoy.importer.streaming.YouTubeEngine
@@ -40,10 +41,12 @@ internal data class StorageUse(
     val trash: Long,
     /** App, database, covers, yt-dlp, caches, playlists and leftovers. */
     val other: Long,
-    /** What [deepClean] would delete: the trash, partial downloads, caches and covers of songs that are gone. */
+    /** What [deepClean] would delete: the trash, backups, partial downloads, caches and covers of songs that are gone. */
     val cleanable: Long,
     val phoneTotal: Long,
     val phoneFree: Long,
+    /** Backup files in Downloads, which [deepClean] deletes too. */
+    val backups: Int,
 ) {
     val ahoy get() = songs + trash + other
 }
@@ -65,14 +68,16 @@ internal suspend fun measureStorage(context: Context, library: Library): Storage
     val media = root.dir.size() - songs - trash
     val apk = File(context.applicationInfo.sourceDir).length()
     // dataDir covers files (covers), databases, no_backup (yt-dlp and Python) and cache.
-    val other = media + apk + context.dataDir.size()
-    val cleanable = trash + root.incoming.size() + context.cacheDir.size() + orphanCovers(context, library).sumOf { it.length() }
+    val backups = savedBackups(context)
+    val other = media + apk + context.dataDir.size() + backups.values.sum()
+    val cleanable = backups.values.sum() + trash + root.incoming.size() + context.cacheDir.size() + orphanCovers(context, library).sumOf { it.length() }
     val stat = StatFs(context.filesDir.path)
-    StorageUse(songs, trash, other, cleanable, stat.totalBytes, stat.availableBytes)
+    StorageUse(songs, trash, other, cleanable, stat.totalBytes, stat.availableBytes, backups.size)
 }
 
 /**
- * Frees what Ahoy can rebuild or no longer needs. Songs, playlists and settings stay; the trash is emptied for good.
+ * Frees what Ahoy can rebuild or no longer needs. Songs, playlists and settings stay; the trash is emptied for good
+ * and the backups in Downloads are deleted.
  * Partial downloads are kept while a download runs, so it can resume.
  */
 internal suspend fun deepClean(context: Context, library: Library): Long = withContext(Dispatchers.IO) {
@@ -85,6 +90,7 @@ internal suspend fun deepClean(context: Context, library: Library): Long = withC
     orphanCovers(context, library).forEach { it.delete() }
     context.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
     runCatching { YouTubeEngine.clearCache(context) }
+    savedBackups(context).keys.forEach { context.contentResolver.delete(it, null, null) }
     (before - measureStorage(context, library).ahoy).coerceAtLeast(0)
 }
 
@@ -118,14 +124,27 @@ internal fun StorageSection(library: Library) {
             )
         }
     }
-    OutlinedButton(colors = onGradientButtonColors(), enabled = !cleaning && use != null, onClick = { confirming = true }) {
+    OutlinedButton(colors = onGradientButtonColors(), enabled = !cleaning && use != null, onClick = {
+        // Measured again: a backup may have been saved since.
+        scope.launch { use = measureStorage(context, library); confirming = true }
+    }) {
         Text(stringResource(if (cleaning) R.string.cleaning else R.string.deep_clean))
     }
     if (confirming) {
         AlertDialog(
             onDismissRequest = { confirming = false },
             title = { Text(stringResource(R.string.deep_clean)) },
-            text = { Text(stringResource(R.string.deep_clean_explained, size(use?.cleanable ?: 0))) },
+            text = {
+                Column {
+                    Text(stringResource(R.string.deep_clean_explained, size(use?.cleanable ?: 0)))
+                    val backups = use?.backups ?: 0
+                    if (backups > 0) Text(
+                        pluralStringResource(R.plurals.deep_clean_backups, backups, backups),
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+            },
             confirmButton = {
                 TextButton(onClick = {
                     confirming = false

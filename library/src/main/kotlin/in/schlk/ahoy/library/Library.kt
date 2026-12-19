@@ -2,7 +2,6 @@ package `in`.schlk.ahoy.library
 
 import android.content.Context
 import android.media.MediaScannerConnection
-import androidx.room.Room
 import androidx.room.withTransaction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -281,7 +280,14 @@ class Library(
                         dao.insert(describe(f, null, sha))
                     }
                 }
-                song.size != f.length() || song.mtime != f.lastModified() -> dao.update(describe(f, song, sha256(f)))
+                song.size != f.length() || song.mtime != f.lastModified() -> {
+                    val sha = sha256(f)
+                    // Same bytes, new date (copied to another phone): keep the details the user may have edited.
+                    dao.update(
+                        if (sha == song.sha256) song.copy(fileName = f.name, size = f.length(), mtime = f.lastModified(), state = SongState.PRESENT)
+                        else describe(f, song, sha),
+                    )
+                }
                 song.state != SongState.PRESENT || song.fileName != f.name ->
                     dao.update(song.copy(state = SongState.PRESENT, fileName = f.name))
             }
@@ -302,6 +308,54 @@ class Library(
 
         if (changed.isNotEmpty()) onFilesChanged(changed)
         syncPlaylistFiles()
+    }
+
+    // --- Backup and restore. Only the database: audio files stay where they are. ---
+
+    /** A consistent copy of the database in one new file, safe while the app is in use. */
+    suspend fun snapshotTo(file: File) = locked {
+        file.delete() // VACUUM INTO refuses an existing file
+        db.openHelper.writableDatabase.execSQL("VACUUM INTO ?", arrayOf(file.path))
+    }
+
+    /**
+     * Replaces songs, playlists and duplicate decisions with those in [backup], all or nothing. Downloads are dropped:
+     * old queued ones must not start by themselves. Call [refresh] afterwards to match the rows with the files here.
+     */
+    suspend fun replaceWith(backup: AhoyDb, beforeReplacing: suspend () -> Unit = {}) {
+        val from = backup.dao()
+        val songs = from.allSongs()
+        val lists = from.allPlaylists()
+        // These become file names. The backup is a file from outside, so nothing in it may point out of our folders.
+        if (songs.any { !isPlainName(it.id) || !isPlainName(it.fileName) }) fail(LibraryException.Problem.BAD_CHARACTERS)
+        lists.forEach { checkName(it.name, "${it.name}.m3u8") }
+        val entries = from.allEntries()
+        val decisions = from.decisions()
+        beforeReplacing()
+        locked {
+            val oldLists = dao.allPlaylists()
+            db.withTransaction {
+                dao.clearJournal()
+                dao.clearDownloads()
+                dao.clearDecisions()
+                dao.clearEntries()
+                dao.clearPlaylists()
+                dao.clearSongs()
+                songs.forEach { dao.insert(it) }
+                lists.forEach { dao.insert(it) }
+                entries.forEach { dao.insert(it) }
+                decisions.forEach { dao.insert(it) }
+            }
+            val gone = oldLists.filter { old -> lists.none { it.name.equals(old.name, ignoreCase = true) } }.map { playlistFile(it.name) }
+            gone.forEach { it.delete() }
+            // Trashed since the backup, which still lists them as songs: their files come back.
+            val returned = songs.filter { it.state != SongState.TRASHED }.mapNotNull { song ->
+                val trashed = File(root.trash, song.id + extensionOf(song.fileName))
+                val file = File(root.songs, song.fileName)
+                file.takeIf { trashed.isFile && !it.exists() && trashed.renameTo(it) }
+            }
+            if (gone.isNotEmpty() || returned.isNotEmpty()) onFilesChanged(gone + returned)
+        }
     }
 
     // --- Playlists. The database is the truth; Playlists/<name>.m3u8 is a copy for the PC. ---
@@ -577,9 +631,7 @@ class Library(
         }
 
         private fun create(app: Context) = adoptHandoff(app).let { Library(
-            db = Room.databaseBuilder(app, AhoyDb::class.java, "ahoy.db")
-                .addMigrations(AhoyDb.MIGRATION_1_2, AhoyDb.MIGRATION_2_3, AhoyDb.MIGRATION_3_4, AhoyDb.MIGRATION_4_5, AhoyDb.MIGRATION_5_6)
-                .build(),
+            db = AhoyDb.open(app, "ahoy.db"),
             root = MediaDirsRoot(app),
             readTags = ::readTags,
             writeTitle = ::writeTitle,
@@ -650,6 +702,9 @@ private fun newId() = UUID.randomUUID().toString()
 
 /** ".mp3" or "" */
 private fun extensionOf(name: String): String = name.lastIndexOf('.').let { if (it > 0) name.substring(it) else "" }
+
+/** A file name with no path in it. */
+private fun isPlainName(name: String) = name.isNotEmpty() && '/' !in name && '\u0000' !in name && name != "." && name != ".."
 
 private fun isAudio(f: File) = f.extension.lowercase() in Library.AUDIO_EXTENSIONS
 

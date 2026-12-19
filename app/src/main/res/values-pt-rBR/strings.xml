@@ -281,4 +281,29 @@
     <string name="download_waiting_batch">Esperando um lote posterior</string>
     <string name="next_batch_in">Próximo lote em cerca de %1$d minutos</string>
     <string name="retry_in_batches">“Tentar todos de novo” em lotes</string>
+    <string name="section_backup">Backup</string>
+    <string name="summary_library">Reescanear, capas, playlists, lixeira</string>
+    <string name="summary_backup">Salve ou restaure sua biblioteca</string>
+    <string name="summary_storage">Espaço usado, limpeza</string>
+    <string name="summary_downloads">Dados móveis, lotes, motor do YouTube</string>
+    <string name="summary_keys">Jamendo, TheAudioDB, Last.fm</string>
+    <string name="summary_about">Créditos e avisos</string>
+    <string name="backup_explained">Salva sua lista de músicas, playlists, edições e capas em um só arquivo em Downloads. Os arquivos de áudio e suas chaves não entram.</string>
+    <string name="backup_save">Salvar um backup</string>
+    <string name="backup_restore">Restaurar um backup…</string>
+    <string name="backup_working">Um momento…</string>
+    <string name="backup_saved">Salvo em Downloads: %1$s</string>
+    <string name="backup_failed">Não foi possível salvar o backup. Há espaço livre suficiente?</string>
+    <string name="backup_restored">Backup restaurado. Músicas: %1$d · playlists: %2$d · músicas sem arquivo neste celular: %3$d</string>
+    <string name="backup_restore_failed">Não foi possível restaurar o backup. Sua biblioteca continua igual.</string>
+    <string name="backup_unreadable">Isto não é um backup do Ahoy ou está danificado. Sua biblioteca continua igual.</string>
+    <string name="backup_newer">Este backup é de uma versão mais nova do Ahoy. Atualize o app primeiro. Sua biblioteca continua igual.</string>
+    <string name="backup_replace_title">Substituir sua biblioteca?</string>
+    <string name="backup_replace_warning">Isto apaga sua lista de músicas, playlists, edições e downloads atuais e coloca “%1$s” no lugar. Não dá para desfazer: na dúvida, salve um backup antes. Os arquivos de áudio deste celular não são apagados.</string>
+    <string name="backup_replace_confirm">Apagar e restaurar</string>
+    <plurals name="deep_clean_backups">
+        <item quantity="one">Também apaga %d backup salvo em Downloads.</item>
+        <item quantity="many">Também apaga %d backups salvos em Downloads.</item>
+        <item quantity="other">Também apaga %d backups salvos em Downloads.</item>
+    </plurals>
 </resources>

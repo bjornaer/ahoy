@@ -281,4 +281,29 @@
     <string name="download_waiting_batch">Esperando una tanda posterior</string>
     <string name="next_batch_in">Próxima tanda en unos %1$d minutos</string>
     <string name="retry_in_batches">«Reintentar todas» por tandas</string>
+    <string name="section_backup">Copia de seguridad</string>
+    <string name="summary_library">Volver a escanear, portadas, listas, papelera</string>
+    <string name="summary_backup">Guarda o restaura tu biblioteca</string>
+    <string name="summary_storage">Espacio usado, limpieza</string>
+    <string name="summary_downloads">Datos móviles, tandas, motor de YouTube</string>
+    <string name="summary_keys">Jamendo, TheAudioDB, Last.fm</string>
+    <string name="summary_about">Créditos y avisos</string>
+    <string name="backup_explained">Guarda tu lista de canciones, listas de reproducción, cambios y portadas en un solo archivo en Descargas. No incluye los archivos de audio ni tus claves.</string>
+    <string name="backup_save">Guardar una copia</string>
+    <string name="backup_restore">Restaurar una copia…</string>
+    <string name="backup_working">Un momento…</string>
+    <string name="backup_saved">Guardada en Descargas: %1$s</string>
+    <string name="backup_failed">No se pudo guardar la copia. ¿Hay espacio libre suficiente?</string>
+    <string name="backup_restored">Copia restaurada. Canciones: %1$d · listas: %2$d · canciones sin archivo en este teléfono: %3$d</string>
+    <string name="backup_restore_failed">No se pudo restaurar la copia. Tu biblioteca sigue igual.</string>
+    <string name="backup_unreadable">No es una copia de Ahoy o está dañada. Tu biblioteca sigue igual.</string>
+    <string name="backup_newer">Esta copia es de una versión más nueva de Ahoy. Actualiza la app primero. Tu biblioteca sigue igual.</string>
+    <string name="backup_replace_title">¿Reemplazar tu biblioteca?</string>
+    <string name="backup_replace_warning">Se borran tu lista de canciones, listas de reproducción, cambios y descargas actuales, y en su lugar queda «%1$s». No se puede deshacer: si tienes dudas, guarda antes una copia. Los archivos de audio de este teléfono no se borran.</string>
+    <string name="backup_replace_confirm">Borrar y restaurar</string>
+    <plurals name="deep_clean_backups">
+        <item quantity="one">También borra %d copia de seguridad guardada en Descargas.</item>
+        <item quantity="many">También borra %d copias de seguridad guardadas en Descargas.</item>
+        <item quantity="other">También borra %d copias de seguridad guardadas en Descargas.</item>
+    </plurals>
 </resources>

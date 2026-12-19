@@ -56,7 +56,7 @@ internal fun safeImportName(raw: String?, fallback: String): String {
     return if (clean.isEmpty() || clean == "." || clean == "..") fallback else clean
 }
 
-private fun displayName(context: Context, uri: Uri): String? = runCatching {
+internal fun displayName(context: Context, uri: Uri): String? = runCatching {
     context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
         if (it.moveToFirst()) it.getString(0) else null
     }

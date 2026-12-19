@@ -8,6 +8,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -473,9 +474,11 @@ fun SettingsScreen(library: Library, themeId: String, onTheme: (String) -> Unit,
     }
     var updatingEngine by remember { mutableStateOf(false) }
     var checkingUpdate by remember { mutableStateOf(false) }
-    // Keys and About are set once and rarely visited, so they start folded and keep the page short.
-    var keysOpen by rememberSaveable { mutableStateOf(false) }
-    var aboutOpen by rememberSaveable { mutableStateOf(false) }
+    // Everything starts folded and one section opens at a time, so the page is a short list however much it holds.
+    var open by rememberSaveable { mutableStateOf<Int?>(null) }
+    @Composable
+    fun Section(title: Int, summary: Int, content: @Composable ColumnScope.() -> Unit) =
+        SettingsSection(title, summary, expanded = open == title, onToggle = { open = if (open == title) null else title }, content)
     Scaffold(containerColor = Color.Transparent, topBar = {
         TopAppBar(
             colors = barColors(),
@@ -506,84 +509,83 @@ fun SettingsScreen(library: Library, themeId: String, onTheme: (String) -> Unit,
                 }) { Text(stringResource(if (checkingUpdate) R.string.checking else R.string.check_for_updates)) }
             }
             UpdateBanner()
-            SettingsSection(R.string.section_appearance)
-            Text(stringResource(R.string.theme), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 12.dp))
-            ThemePicker(themeId, onTheme)
-
-            SettingsSection(R.string.section_library)
-            OutlinedButton(colors = onGradientButtonColors(), enabled = !scanning, onClick = { scope.launch { scanning = true; library.refresh(); scanning = false } }) {
-                Text(stringResource(R.string.rescan))
+            Section(R.string.section_appearance, R.string.theme) {
+                ThemePicker(themeId, onTheme)
             }
-            OutlinedButton(onClick = {
-                notificationGate {
-                    CoverWorker.enqueue(context, playlistId = null)
-                    Toast.makeText(context, R.string.covers_queued, Toast.LENGTH_SHORT).show()
+            Section(R.string.section_library, R.string.summary_library) {
+                OutlinedButton(colors = onGradientButtonColors(), enabled = !scanning, onClick = { scope.launch { scanning = true; library.refresh(); scanning = false } }) {
+                    Text(stringResource(R.string.rescan))
                 }
-            }, colors = onGradientButtonColors()) { Text(stringResource(R.string.find_missing_covers)) }
-            OutlinedButton(colors = onGradientButtonColors(), onClick = {
-                scope.launch {
-                    library.rebuildPlaylistFiles()
-                    Toast.makeText(context, R.string.rebuilt_playlists, Toast.LENGTH_SHORT).show()
-                }
-            }) { Text(stringResource(R.string.rebuild_playlists)) }
-            OutlinedButton(onClick = openTrash, colors = onGradientButtonColors()) { Text(stringResource(R.string.trash)) }
-
-            SettingsSection(R.string.section_storage)
-            StorageSection(library)
-
-            SettingsSection(R.string.section_downloads)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = allowMobileData, onCheckedChange = {
-                    allowMobileData = it
-                    ImportSettings.setAllowMobileData(context, it)
-                })
-                Text(stringResource(R.string.allow_mobile_data))
+                OutlinedButton(onClick = {
+                    notificationGate {
+                        CoverWorker.enqueue(context, playlistId = null)
+                        Toast.makeText(context, R.string.covers_queued, Toast.LENGTH_SHORT).show()
+                    }
+                }, colors = onGradientButtonColors()) { Text(stringResource(R.string.find_missing_covers)) }
+                OutlinedButton(colors = onGradientButtonColors(), onClick = {
+                    scope.launch {
+                        library.rebuildPlaylistFiles()
+                        Toast.makeText(context, R.string.rebuilt_playlists, Toast.LENGTH_SHORT).show()
+                    }
+                }) { Text(stringResource(R.string.rebuild_playlists)) }
+                OutlinedButton(onClick = openTrash, colors = onGradientButtonColors()) { Text(stringResource(R.string.trash)) }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = retryInBatches, onCheckedChange = {
-                    retryInBatches = it
-                    ImportSettings.setRetryInBatches(context, it)
-                })
-                Column {
-                    Text(stringResource(R.string.retry_in_batches))
-                    Text(stringResource(R.string.batches_explained, BATCH_SIZE, NextBatchWorker.WAIT_MINUTES), style = MaterialTheme.typography.bodySmall)
-                }
+            Section(R.string.section_backup, R.string.summary_backup) {
+                BackupSection(library)
             }
-            Text(
-                stringResource(R.string.youtube_engine_version, engineVersion ?: stringResource(R.string.checking)),
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(horizontal = 12.dp),
-            )
-            OutlinedButton(colors = onGradientButtonColors(), enabled = !updatingEngine, onClick = {
-                scope.launch {
-                    updatingEngine = true
-                    val (installed, message) = updateYouTubeEngine(context)
-                    if (installed != null) engineVersion = installed
-                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
-                    updatingEngine = false
-                }
-            }) { Text(stringResource(if (updatingEngine) R.string.updating else R.string.update_youtube_engine)) }
-
-            SettingsSection(R.string.section_keys, expanded = keysOpen, onToggle = { keysOpen = !keysOpen })
-            if (keysOpen) {
-            Text(stringResource(R.string.optional_provider_hint), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 12.dp))
-            SecretField(jamendoClientId, onChange = { jamendoClientId = it }, label = R.string.jamendo_client_id)
-            TextButton(onClick = { uriHandler.openUri("https://devportal.jamendo.com/") }) { Text(stringResource(R.string.get_jamendo_client_id)) }
-            SecretField(audioDbKey, onChange = { audioDbKey = it }, label = R.string.audiodb_api_key)
-            TextButton(onClick = { uriHandler.openUri("https://www.theaudiodb.com/api.php") }) { Text(stringResource(R.string.get_audiodb_key)) }
-            SecretField(lastFmKey, onChange = { lastFmKey = it }, label = R.string.lastfm_api_key)
-            TextButton(onClick = { uriHandler.openUri("https://www.last.fm/api/account/create") }) { Text(stringResource(R.string.get_lastfm_key)) }
-            Button(onClick = {
-                fun SecretStore.keep(key: String, value: String) = if (value.isBlank()) clear(key) else put(key, value.trim())
-                secrets.keep("client_id", jamendoClientId)
-                metadataSecrets.keep("audiodb_api_key", audioDbKey)
-                metadataSecrets.keep("lastfm_api_key", lastFmKey)
-                Toast.makeText(context, R.string.credentials_saved, Toast.LENGTH_SHORT).show()
-            }) { Text(stringResource(R.string.save_keys)) }
+            Section(R.string.section_storage, R.string.summary_storage) {
+                StorageSection(library)
             }
-
-            SettingsSection(R.string.section_about, expanded = aboutOpen, onToggle = { aboutOpen = !aboutOpen })
-            if (aboutOpen) {
+            Section(R.string.section_downloads, R.string.summary_downloads) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = allowMobileData, onCheckedChange = {
+                        allowMobileData = it
+                        ImportSettings.setAllowMobileData(context, it)
+                    })
+                    Text(stringResource(R.string.allow_mobile_data))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = retryInBatches, onCheckedChange = {
+                        retryInBatches = it
+                        ImportSettings.setRetryInBatches(context, it)
+                    })
+                    Column {
+                        Text(stringResource(R.string.retry_in_batches))
+                        Text(stringResource(R.string.batches_explained, BATCH_SIZE, NextBatchWorker.WAIT_MINUTES), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                Text(
+                    stringResource(R.string.youtube_engine_version, engineVersion ?: stringResource(R.string.checking)),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
+                OutlinedButton(colors = onGradientButtonColors(), enabled = !updatingEngine, onClick = {
+                    scope.launch {
+                        updatingEngine = true
+                        val (installed, message) = updateYouTubeEngine(context)
+                        if (installed != null) engineVersion = installed
+                        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                        updatingEngine = false
+                    }
+                }) { Text(stringResource(if (updatingEngine) R.string.updating else R.string.update_youtube_engine)) }
+            }
+            Section(R.string.section_keys, R.string.summary_keys) {
+                Text(stringResource(R.string.optional_provider_hint), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 12.dp))
+                SecretField(jamendoClientId, onChange = { jamendoClientId = it }, label = R.string.jamendo_client_id)
+                TextButton(onClick = { uriHandler.openUri("https://devportal.jamendo.com/") }) { Text(stringResource(R.string.get_jamendo_client_id)) }
+                SecretField(audioDbKey, onChange = { audioDbKey = it }, label = R.string.audiodb_api_key)
+                TextButton(onClick = { uriHandler.openUri("https://www.theaudiodb.com/api.php") }) { Text(stringResource(R.string.get_audiodb_key)) }
+                SecretField(lastFmKey, onChange = { lastFmKey = it }, label = R.string.lastfm_api_key)
+                TextButton(onClick = { uriHandler.openUri("https://www.last.fm/api/account/create") }) { Text(stringResource(R.string.get_lastfm_key)) }
+                Button(onClick = {
+                    fun SecretStore.keep(key: String, value: String) = if (value.isBlank()) clear(key) else put(key, value.trim())
+                    secrets.keep("client_id", jamendoClientId)
+                    metadataSecrets.keep("audiodb_api_key", audioDbKey)
+                    metadataSecrets.keep("lastfm_api_key", lastFmKey)
+                    Toast.makeText(context, R.string.credentials_saved, Toast.LENGTH_SHORT).show()
+                }) { Text(stringResource(R.string.save_keys)) }
+            }
+            Section(R.string.section_about, R.string.summary_about) {
                 OutlinedButton(onClick = openCredits, colors = onGradientButtonColors()) { Text(stringResource(R.string.credits)) }
                 OutlinedButton(onClick = { showNotices = true }, colors = onGradientButtonColors()) {
                     Text(stringResource(R.string.show_streaming_notices))
@@ -600,17 +602,22 @@ fun SettingsScreen(library: Library, themeId: String, onTheme: (String) -> Unit,
     }
 }
 
-/** A section title; with [onToggle] it folds, showing an arrow for [expanded]. */
+/** A title with a line on what is inside; tapping it shows or hides [content]. */
 @Composable
-private fun SettingsSection(title: Int, first: Boolean = false, expanded: Boolean = true, onToggle: (() -> Unit)? = null) {
-    if (!first) HorizontalDivider(Modifier.padding(top = 16.dp))
-    Row(
-        Modifier.fillMaxWidth().let { if (onToggle != null) it.clickable(onClick = onToggle) else it }
-            .padding(start = 12.dp, top = if (first) 0.dp else 8.dp, bottom = if (onToggle != null) 8.dp else 0.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(stringResource(title), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-        if (onToggle != null) Icon(if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, null, tint = MaterialTheme.colorScheme.primary)
+private fun SettingsSection(title: Int, summary: Int, expanded: Boolean, onToggle: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    Column {
+        HorizontalDivider()
+        Row(
+            Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(start = 12.dp, top = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(title), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                Text(stringResource(summary), style = MaterialTheme.typography.bodyMedium)
+            }
+            Icon(if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, null, tint = MaterialTheme.colorScheme.primary)
+        }
+        if (expanded) Column(Modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
     }
 }
 

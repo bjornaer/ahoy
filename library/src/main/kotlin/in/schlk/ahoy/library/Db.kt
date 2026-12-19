@@ -1,5 +1,6 @@
 package `in`.schlk.ahoy.library
 
+import android.content.Context
 import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
@@ -11,6 +12,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Relation
+import androidx.room.Room
 import androidx.room.Transaction
 import androidx.room.Embedded
 import androidx.room.RoomDatabase
@@ -267,6 +269,17 @@ interface LibraryDao {
     @Query("DELETE FROM download_job WHERE state = 'done'")
     suspend fun clearFinishedDownloads()
 
+    // Restoring a backup: everything out, then the backup's rows in. Entries are cleared by name, not left to
+    // the FK cascade: a damaged library can hold entries without a playlist, and it must still be restorable.
+    @Query("SELECT * FROM song") suspend fun allSongs(): List<Song>
+    @Query("SELECT * FROM playlist_entry") suspend fun allEntries(): List<PlaylistEntry>
+    @Query("DELETE FROM playlist_entry") suspend fun clearEntries()
+    @Query("DELETE FROM playlist") suspend fun clearPlaylists()
+    @Query("DELETE FROM song") suspend fun clearSongs()
+    @Query("DELETE FROM duplicate_decision") suspend fun clearDecisions()
+    @Query("DELETE FROM download_job") suspend fun clearDownloads()
+    @Query("DELETE FROM journal") suspend fun clearJournal()
+
     @Query("SELECT * FROM journal") suspend fun journal(): List<Journal>
     @Insert suspend fun insert(row: Journal)
     @Query("DELETE FROM journal WHERE id = :id") suspend fun deleteJournal(id: String)
@@ -316,13 +329,20 @@ interface LibraryDao {
 
 @Database(
     entities = [Song::class, Playlist::class, PlaylistEntry::class, DuplicateDecision::class, ImportJob::class, Journal::class, DownloadJob::class],
-    version = 6,
+    version = AhoyDb.VERSION,
     exportSchema = true,
 )
 abstract class AhoyDb : RoomDatabase() {
     abstract fun dao(): LibraryDao
 
     companion object {
+        const val VERSION = 6
+
+        /** [name]: a database name, or the full path of a file elsewhere (a backup). */
+        fun open(context: Context, name: String): AhoyDb = Room.databaseBuilder(context, AhoyDb::class.java, name)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+            .build()
+
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE journal ADD COLUMN provenance TEXT")

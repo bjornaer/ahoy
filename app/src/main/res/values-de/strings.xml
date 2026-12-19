@@ -273,4 +273,28 @@
     <string name="download_waiting_batch">Wartet auf eine spätere Gruppe</string>
     <string name="next_batch_in">Nächste Gruppe in etwa %1$d Minuten</string>
     <string name="retry_in_batches">„Alle erneut versuchen“ in Gruppen</string>
+    <string name="section_backup">Sicherung</string>
+    <string name="summary_library">Neu einlesen, Cover, Playlists, Papierkorb</string>
+    <string name="summary_backup">Bibliothek sichern oder wiederherstellen</string>
+    <string name="summary_storage">Belegter Platz, aufräumen</string>
+    <string name="summary_downloads">Mobile Daten, Gruppen, YouTube-Engine</string>
+    <string name="summary_keys">Jamendo, TheAudioDB, Last.fm</string>
+    <string name="summary_about">Quellen und Hinweise</string>
+    <string name="backup_explained">Speichert Songliste, Playlists, Änderungen und Cover als eine Datei unter Downloads. Die Audiodateien und deine Schlüssel sind nicht enthalten.</string>
+    <string name="backup_save">Sicherung speichern</string>
+    <string name="backup_restore">Sicherung wiederherstellen…</string>
+    <string name="backup_working">Einen Moment…</string>
+    <string name="backup_saved">Unter Downloads gespeichert: %1$s</string>
+    <string name="backup_failed">Sicherung konnte nicht gespeichert werden. Ist genug Platz frei?</string>
+    <string name="backup_restored">Sicherung wiederhergestellt. Songs: %1$d · Playlists: %2$d · Songs ohne Datei auf diesem Handy: %3$d</string>
+    <string name="backup_restore_failed">Wiederherstellen hat nicht geklappt. Deine Bibliothek ist unverändert.</string>
+    <string name="backup_unreadable">Das ist keine Ahoy-Sicherung oder sie ist beschädigt. Deine Bibliothek ist unverändert.</string>
+    <string name="backup_newer">Diese Sicherung stammt von einer neueren Ahoy-Version. Aktualisiere zuerst die App. Deine Bibliothek ist unverändert.</string>
+    <string name="backup_replace_title">Bibliothek ersetzen?</string>
+    <string name="backup_replace_warning">Songliste, Playlists, Änderungen und Downloads werden gelöscht und durch „%1$s“ ersetzt. Das lässt sich nicht rückgängig machen. Speichere im Zweifel zuerst eine Sicherung. Audiodateien auf diesem Handy werden nicht gelöscht.</string>
+    <string name="backup_replace_confirm">Löschen und wiederherstellen</string>
+    <plurals name="deep_clean_backups">
+        <item quantity="one">Löscht auch %d Sicherung unter Downloads.</item>
+        <item quantity="other">Löscht auch %d Sicherungen unter Downloads.</item>
+    </plurals>
 </resources>

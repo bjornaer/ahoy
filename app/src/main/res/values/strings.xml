@@ -280,4 +280,28 @@
     <string name="download_waiting_batch">Waiting for a later batch</string>
     <string name="next_batch_in">Next batch in about %1$d minutes</string>
     <string name="retry_in_batches">“Retry all” works in batches</string>
+    <string name="section_backup">Backup</string>
+    <string name="summary_library">Rescan, covers, playlists, trash</string>
+    <string name="summary_backup">Save or restore your library</string>
+    <string name="summary_storage">Space used, deep clean</string>
+    <string name="summary_downloads">Mobile data, batches, YouTube engine</string>
+    <string name="summary_keys">Jamendo, TheAudioDB, Last.fm</string>
+    <string name="summary_about">Credits and notices</string>
+    <string name="backup_explained">Saves your song list, playlists, edits and covers as one file in Downloads. The audio files and your keys are not in it.</string>
+    <string name="backup_save">Save a backup</string>
+    <string name="backup_restore">Restore from a backup…</string>
+    <string name="backup_working">Working…</string>
+    <string name="backup_saved">Saved in Downloads: %1$s</string>
+    <string name="backup_failed">Couldn\'t save the backup. Is there enough free space?</string>
+    <string name="backup_restored">Backup restored. Songs: %1$d · playlists: %2$d · songs without a file on this phone: %3$d</string>
+    <string name="backup_restore_failed">Couldn\'t restore the backup. Your library is as it was.</string>
+    <string name="backup_unreadable">This isn\'t an Ahoy backup, or it is damaged. Your library is as it was.</string>
+    <string name="backup_newer">This backup is from a newer Ahoy. Update the app first. Your library is as it was.</string>
+    <string name="backup_replace_title">Replace your library?</string>
+    <string name="backup_replace_warning">This wipes your current song list, playlists, edits and downloads and puts “%1$s” in their place. It can\'t be undone, so save a backup first if you are not sure. Audio files on this phone are not deleted.</string>
+    <string name="backup_replace_confirm">Wipe and restore</string>
+    <plurals name="deep_clean_backups">
+        <item quantity="one">Also deletes %d backup saved in Downloads.</item>
+        <item quantity="other">Also deletes %d backups saved in Downloads.</item>
+    </plurals>
 </resources>
